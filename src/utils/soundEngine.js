@@ -4,7 +4,7 @@
  * Singleton that bridges React Native → AudioEngine WebView.
  *
  * Call setRef(webviewInstance) once the AudioEngine mounts,
- * then call playTone / playFeature from anywhere in the app.
+ * then call playTone / playNotes from anywhere in the app.
  *
  * Muted state is also managed here so the hook can toggle sound
  * without touching the WebView directly.
@@ -53,13 +53,22 @@ function playTone({ toneFreq, toneVol, toneWave, delay }) {
 }
 
 /**
- * Play a feature landmark sound pattern.
- * @param {'peak'|'valley'|'zeroCrossing'} featureKey
+ * Play a short sequence of notes, scheduled on the audio clock so rhythms
+ * stay exact. Landmark cues are defined in utils/landmarkCues.js.
+ *
+ * @param {{
+ *   f: number,      Hz
+ *   t?: number,     start offset, ms
+ *   d: number,      duration, ms
+ *   v?: number,     volume 0–1
+ *   w?: string,     waveform
+ *   e?: 'bell',     ringing envelope (default: flat with soft edges)
+ * }[]} notes
  */
-function playFeature(featureKey) {
-  if (_muted || !_webviewRef) return;
+function playNotes(notes) {
+  if (_muted || !_webviewRef || !notes?.length) return;
   try {
-    _webviewRef.postMessage(JSON.stringify({ cmd: 'feature', type: featureKey }));
+    _webviewRef.postMessage(JSON.stringify({ cmd: 'notes', notes }));
   } catch {}
 }
 
@@ -75,5 +84,5 @@ function isMuted() {
   return _muted;
 }
 
-const soundEngine = { setRef, playTone, playFeature, setMuted, isMuted };
+const soundEngine = { setRef, playTone, playNotes, setMuted, isMuted };
 export default soundEngine;

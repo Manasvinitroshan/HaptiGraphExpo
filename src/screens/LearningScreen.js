@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,10 +12,26 @@ import {
 import AudioEngine from '../components/AudioEngine';
 import GraphVisualizer from '../components/GraphVisualizer';
 import HapticController from '../components/HapticController';
+import LandmarkCueSettings from '../components/LandmarkCueSettings';
+import { HAPTIC_PRESETS } from '../constants/hapticPresets';
 import useAdaptiveHaptics from '../hooks/useAdaptiveHaptics';
+import {
+  getAdvisorState,
+  reportDecision,
+  requestRecommendation,
+  setAdaptationMode,
+  setPreset,
+} from '../ml/llmAdvisor';
 import soundEngine from '../utils/soundEngine';
 
 const MAX_TRIALS = 3;
+
+const CLAUDE_ACCENT = '#b48cff';
+
+const ADAPTATION_MODES = [
+  { id: 'bandit', label: 'Bandit' },
+  { id: 'claude', label: 'Claude' },
+];
 
 const CONFIDENCE_OPTIONS = [
   { label: 'Not sure', value: 0.2 },
@@ -30,9 +48,19 @@ export default function LearningScreen({ equation, graphData, onBack }) {
     soundEngine.setRef(audioRef.current);
   }, []);
 
+  // ── Adaptation mode + Claude preset (persist across graphs via llmAdvisor) ─
+  const [mode,   setModeState]   = useState(() => getAdvisorState().mode);
+  const [preset, setPresetState] = useState(() => getAdvisorState().preset);
+  // null | { status: 'loading' } | { status: 'error', error } | { status: 'ready', rec }
+  const [advice, setAdvice] = useState(null);
+
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
+
   // ── Per-attempt state ──────────────────────────────────────────────────────
   const [guess,      setGuess]      = useState('');
   const [confidence, setConfidence] = useState(null);
+  const [comment,    setComment]    = useState('');
   const [submitted,  setSubmitted]  = useState(false);
 
   // ── Trial history ──────────────────────────────────────────────────────────
@@ -55,14 +83,50 @@ export default function LearningScreen({ equation, graphData, onBack }) {
   const handlePlay = () => {
     setGuess('');
     setConfidence(null);
+    setComment('');
     setSubmitted(false);
-    haptics.playAdaptiveHaptics(graphData);
+    haptics.playAdaptiveHaptics(graphData, { mode, preset });
+  };
+
+  const handleModeChange = (nextMode) => {
+    setAdaptationMode(nextMode);
+    setModeState(nextMode);
+    setAdvice(null);
+  };
+
+  const fetchAdvice = async () => {
+    setAdvice({ status: 'loading' });
+    try {
+      const rec = await requestRecommendation();
+      if (!mountedRef.current) return;
+      setAdvice({ status: 'ready', rec });
+      const label = HAPTIC_PRESETS[rec.preset].label;
+      AccessibilityInfo.announceForAccessibility(
+        `${rec.changed ? `Claude suggests switching to ${label}.` : `Claude suggests keeping ${label}.`} ${rec.reason}`,
+      );
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setAdvice({ status: 'error', error: err.message });
+    }
+  };
+
+  const handleAdviceDecision = (accepted) => {
+    if (advice?.status !== 'ready') return;
+    const { rec } = advice;
+    if (accepted && rec.changed) {
+      setPreset(rec.preset);
+      setPresetState(rec.preset);
+    }
+    reportDecision(rec, accepted);
+    setAdvice(null);
   };
 
   const handleSubmit = () => {
     if (!guess.trim() || confidence === null) return;
 
-    const result = haptics.submitUserFeedback(guess.trim(), confidence, equation);
+    const result = haptics.submitUserFeedback(guess.trim(), confidence, equation, {
+      comment: comment.trim(),
+    });
     const newTrial = {
       trialNum,
       guess:      guess.trim(),
@@ -73,6 +137,8 @@ export default function LearningScreen({ equation, graphData, onBack }) {
 
     setTrials((prev) => [...prev, newTrial]);
     setSubmitted(true);
+
+    if (mode === 'claude') fetchAdvice();
   };
 
   const handleTryAgain = () => {
@@ -154,6 +220,19 @@ export default function LearningScreen({ equation, graphData, onBack }) {
         </View>
       )}
 
+      {/* Adaptation mode */}
+      {!allDone && (
+        <AdaptationToggle
+          mode={mode}
+          preset={preset}
+          disabled={haptics.isPlaying}
+          onChange={handleModeChange}
+        />
+      )}
+
+      {/* Landmark cues (peak / valley / zero), used in both modes */}
+      {!allDone && <LandmarkCueSettings disabled={haptics.isPlaying} />}
+
       {/* Haptic controls */}
       {!allDone && (
         <HapticController
@@ -205,6 +284,18 @@ export default function LearningScreen({ equation, graphData, onBack }) {
             ))}
           </View>
 
+          <Text style={styles.confidenceLabel}>How did the feedback feel? (optional)</Text>
+          <TextInput
+            style={styles.commentInput}
+            value={comment}
+            onChangeText={setComment}
+            placeholder="e.g. taps too faint, bends hard to tell apart"
+            placeholderTextColor="#4a5068"
+            multiline
+            maxLength={500}
+            accessibilityLabel="Optional comment about how the vibration and sound felt"
+          />
+
           <Pressable
             onPress={handleSubmit}
             disabled={!guess.trim() || confidence === null}
@@ -248,7 +339,125 @@ export default function LearningScreen({ equation, graphData, onBack }) {
         />
       )}
 
+      {/* Claude's preset suggestion (Claude mode only) */}
+      {advice && (
+        <AdvisorCard
+          advice={advice}
+          preset={preset}
+          onDecision={handleAdviceDecision}
+          onRetry={fetchAdvice}
+        />
+      )}
+
     </ScrollView>
+  );
+}
+
+// ─── AdaptationToggle ─────────────────────────────────────────────────────────
+
+function AdaptationToggle({ mode, preset, disabled, onChange }) {
+  return (
+    <View style={styles.modeCard}>
+      <Text style={styles.confidenceLabel}>Adaptation</Text>
+      <View style={styles.confidenceRow} accessibilityRole="radiogroup">
+        {ADAPTATION_MODES.map((m) => {
+          const selected = mode === m.id;
+          return (
+            <Pressable
+              key={m.id}
+              onPress={() => onChange(m.id)}
+              disabled={disabled}
+              style={({ pressed }) => [
+                styles.confidenceBtn,
+                selected && styles.modeBtnSelected,
+                (pressed || disabled) && { opacity: 0.6 },
+              ]}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: selected, disabled }}
+              accessibilityLabel={`${m.label} adaptation`}>
+              <Text style={[styles.confidenceBtnText, selected && styles.modeBtnTextSelected]}>
+                {m.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <Text style={styles.modeHint}>
+        {mode === 'claude'
+          ? `Preset: ${HAPTIC_PRESETS[preset].label}. After each answer, Claude may suggest a different preset.`
+          : 'The bandit picks tap strength and tempo point by point.'}
+      </Text>
+    </View>
+  );
+}
+
+// ─── AdvisorCard ──────────────────────────────────────────────────────────────
+
+function AdvisorCard({ advice, preset, onDecision, onRetry }) {
+  const currentLabel = HAPTIC_PRESETS[preset].label;
+
+  if (advice.status === 'loading') {
+    return (
+      <View style={[styles.panel, styles.advisorPanel]} accessibilityLiveRegion="polite">
+        <View style={styles.advisorLoadingRow}>
+          <ActivityIndicator color={CLAUDE_ACCENT} />
+          <Text style={styles.panelSubtitle}>Claude is reviewing your answers…</Text>
+        </View>
+      </View>
+    );
+  }
+
+  if (advice.status === 'error') {
+    return (
+      <View style={[styles.panel, styles.advisorPanel]}>
+        <Text style={styles.panelTitle}>No suggestion this time</Text>
+        <Text style={styles.panelSubtitle}>{advice.error}</Text>
+        <Text style={styles.panelSubtitle}>Your preset stays {currentLabel}.</Text>
+        <Pressable
+          onPress={onRetry}
+          style={({ pressed }) => [styles.advisorSecondaryBtn, pressed && { opacity: 0.7 }]}
+          accessibilityRole="button">
+          <Text style={styles.advisorSecondaryText}>Try again</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  const { rec } = advice;
+  const nextLabel = HAPTIC_PRESETS[rec.preset].label;
+
+  return (
+    <View style={[styles.panel, styles.advisorPanel]}>
+      <Text style={styles.advisorEyebrow}>Claude suggests</Text>
+      <Text style={styles.panelTitle}>
+        {rec.changed ? `Switch to ${nextLabel}` : `Keep ${currentLabel}`}
+      </Text>
+      <Text style={styles.advisorReason}>{rec.reason}</Text>
+
+      {rec.changed ? (
+        <View style={styles.advisorButtons}>
+          <Pressable
+            onPress={() => onDecision(true)}
+            style={({ pressed }) => [styles.advisorPrimaryBtn, pressed && { opacity: 0.8 }]}
+            accessibilityRole="button">
+            <Text style={styles.advisorPrimaryText}>Switch to {nextLabel}</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => onDecision(false)}
+            style={({ pressed }) => [styles.advisorSecondaryBtn, pressed && { opacity: 0.7 }]}
+            accessibilityRole="button">
+            <Text style={styles.advisorSecondaryText}>Keep {currentLabel}</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <Pressable
+          onPress={() => onDecision(true)}
+          style={({ pressed }) => [styles.advisorSecondaryBtn, pressed && { opacity: 0.7 }]}
+          accessibilityRole="button">
+          <Text style={styles.advisorSecondaryText}>OK</Text>
+        </Pressable>
+      )}
+    </View>
   );
 }
 
@@ -501,6 +710,37 @@ const styles = StyleSheet.create({
   confidenceBtnSelected: { borderColor: '#4f9eff', backgroundColor: '#4f9eff22' },
   confidenceBtnText: { fontSize: 12, fontWeight: '600', color: '#9fa8c0' },
   confidenceBtnTextSelected: { color: '#4f9eff' },
+  commentInput: {
+    backgroundColor: '#12151f', borderWidth: 1, borderColor: '#2e3248',
+    borderRadius: 10, paddingVertical: 10, paddingHorizontal: 14,
+    color: '#e8eaf6', fontSize: 14, minHeight: 64, textAlignVertical: 'top',
+  },
+
+  // ── Adaptation mode + Claude advisor ───────────────────────────────────────
+  modeCard: {
+    backgroundColor: '#1a1d2e', borderRadius: 14,
+    borderWidth: 1, borderColor: '#2e3248', padding: 16, gap: 10,
+  },
+  modeBtnSelected: { borderColor: CLAUDE_ACCENT, backgroundColor: CLAUDE_ACCENT + '22' },
+  modeBtnTextSelected: { color: CLAUDE_ACCENT },
+  modeHint: { fontSize: 12, color: '#9fa8c0', lineHeight: 17 },
+  advisorPanel: { borderColor: CLAUDE_ACCENT + '66' },
+  advisorLoadingRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  advisorEyebrow: {
+    fontSize: 11, fontWeight: '700', color: CLAUDE_ACCENT,
+    textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: -8,
+  },
+  advisorReason: { fontSize: 14, color: '#c5cae0', lineHeight: 20 },
+  advisorButtons: { gap: 8 },
+  advisorPrimaryBtn: {
+    backgroundColor: CLAUDE_ACCENT, borderRadius: 12, paddingVertical: 13, alignItems: 'center',
+  },
+  advisorPrimaryText: { fontSize: 15, fontWeight: '700', color: '#0f1117' },
+  advisorSecondaryBtn: {
+    borderWidth: 1.5, borderColor: CLAUDE_ACCENT + '99',
+    borderRadius: 12, paddingVertical: 12, alignItems: 'center',
+  },
+  advisorSecondaryText: { fontSize: 14, fontWeight: '700', color: CLAUDE_ACCENT },
   submitBtn: { backgroundColor: '#4fff91', borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
   submitBtnDisabled: { backgroundColor: '#3a3f55' },
   submitBtnPressed: { opacity: 0.8 },
