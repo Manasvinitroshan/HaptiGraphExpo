@@ -32,8 +32,8 @@ const Session = z.object({
   result:      z.enum(['correct', 'partial', 'incorrect']),
   confidence:  z.number().min(0).max(1),      // self-reported
   response_ms: z.number().min(0).max(3_600_000),
-  mode:        z.enum(['bandit', 'claude']),  // which adaptation drove playback
-  preset:      Preset,                        // bandit sessions: most-used arm
+  mode:        z.enum(['bandit', 'claude', 'manual']),  // how the preset was chosen (learning mode)
+  preset:      Preset,                        // preset used for that round
   landmarks:   z.object({                     // absent = standard landmark cues
     peak:          LandmarkCue,
     valley:        LandmarkCue,
@@ -65,21 +65,22 @@ const ModelRecommendation = z.object({
 
 const SYSTEM_PROMPT = `You advise HaptiGraph, a phone app that lets blind and low-vision people explore mathematical graphs through vibration and sound. Your job is to pick the haptic gain preset most likely to help this participant identify functions correctly on their next graphs.
 
-How HaptiGraph encodes a graph while the participant traverses x from -10 to 10:
-- Sound pitch rises with slope magnitude |f'(x)|.
-- Vibration strength follows slope magnitude: flat, moderate and steep stretches give light, medium and heavy taps.
-- Pulse speed (35 to 160 ms between pulses) and tone volume vary point by point, chosen by an adaptive engine. Presets never change the speed.
+How HaptiGraph encodes a graph while it plays from left to right (learning mode, x from -10 to 10):
+- Sound pitch follows the curve's height: low pitch at the bottom of the display window, high pitch at the top (log scale, 220 to 880 Hz).
+- Vibration follows the slope: one pulse means rising, two pulses mean falling, a light tick means flat. Pulse strength shows steepness, with two levels: gentle and steep.
+- Playback speed is fixed. The second derivative (concavity) is not encoded.
 - Peaks, valleys and zero crossings each fire a landmark cue. Standard cues: peak = system success vibration and rising chime, valley = system warning vibration and falling chime, zero crossing = light tick vibration and tick sound. The participant can change any landmark's vibration and sound or switch either off; a session that used non-standard cues lists them under landmarks. Presets never change landmark cues.
 
 The presets (the only setting you control):
-- light: every slope level one step softer (flat and moderate both light, steep medium) and the whole tone about a third quieter. Flat and moderate slopes feel the same.
-- normal: flat light, moderate medium, steep heavy, standard tone volume. The only preset that keeps all three slope levels distinct.
-- heavy: every slope level one step stronger (flat medium, moderate and steep both heavy) and the whole tone about a third louder. Moderate and steep slopes feel the same.
-Sessions with mode "bandit" were played by an epsilon-greedy bandit that picked tap strength and tempo point by point; their preset field is only the setting it used most, so treat them as weak evidence about presets.
+- light: gentle slopes give a light tap, steep slopes a medium tap. The softest setting.
+- normal: gentle slopes give a light tap, steep slopes a heavy tap. The widest contrast between gentle and steep.
+- heavy: gentle slopes give a medium tap, steep slopes a heavy tap. The strongest setting.
+Every preset keeps gentle and steep distinct. Presets never change sound, rhythm, speed or landmark cues.
+The mode field says how a round's preset was chosen: "manual" by the participant, "bandit" by an epsilon-greedy bandit once per round (some rounds are random exploration), "claude" from an earlier suggestion of yours.
 
 Reading the evidence:
-- result: correct means the right function family; partial means the right superfamily (for example quadratic vs cubic, both polynomials); incorrect means neither.
-- Confusions hint at what the participant is missing. Quadratic vs cubic: the inflection point, where curvature changes sign. Linear vs quadratic: whether the slope changes at all. Sinusoidal vs polynomial: the repeating peak and valley rhythm. Exponential vs polynomial: steadily accelerating growth.
+- result: the participant's answer to a multiple-choice "which kind of function?" practice question. correct means the right family; partial means the right superfamily (for example quadratic vs cubic, both polynomials); incorrect means neither. guess is the family the participant chose.
+- Confusions hint at what the participant is missing. Quadratic vs cubic: whether both ends go the same way (quadratic) or opposite ways (cubic), heard in the vibration rhythm at the two ends. Linear vs quadratic: whether the direction ever reverses. Sinusoidal vs polynomial: the repeating peak and valley pattern. Exponential vs polynomial: a long flat stretch that becomes steeper and steeper.
 - confidence is self-reported from 0 to 1. Wrong answers given with high confidence point to a perception problem rather than uncertainty.
 - Comments are the participant's own words. Apart from comfort, prefer demonstrated accuracy over stated preference, because liking a setting is not evidence that it helps.
 
@@ -87,8 +88,8 @@ Deciding:
 - Choose only from allowed_presets.
 - A clear comfort complaint about the current preset in a recent session (too strong, uncomfortable, too faint, can't feel it) is enough evidence on its own, even after one session: move one step in the direction that relieves it, and never move toward it.
 - Without such a complaint, mark evidence "insufficient" when there are fewer than two sessions or no meaningful pattern, and keep current_preset.
-- Gain changes how strongly slope is felt. It does not make curvature or rhythm cues more distinct. When the difficulty is about curvature or rhythm, say so in likely_difficulty and change the preset only if there is also a gain-related reason.
-- Moving away from normal costs one slope distinction, so do it only for a comfort or perception reason.
+- Strength changes how strongly slope is felt. It does not change height (pitch) or direction (rhythm) cues. When the difficulty is about height or direction, say so in likely_difficulty and change the preset only if there is also a strength-related reason.
+- Moving away from normal reduces the contrast between gentle and steep slopes, so do it only for a comfort or perception reason.
 - You cannot change landmark cues. If a confusion involves a landmark whose cue was switched off or matched another landmark's cue, say so in likely_difficulty, and do not change the preset for that reason alone.`;
 
 // ─── Evidence summary (deterministic, computed here rather than by the model)

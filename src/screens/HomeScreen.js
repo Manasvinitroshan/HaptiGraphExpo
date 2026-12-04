@@ -5,7 +5,7 @@ import AudioEngine from '../components/AudioEngine';
 import GraphInput from '../components/GraphInput';
 import soundEngine from '../utils/soundEngine';
 
-export default function HomeScreen({ equation, setEquation, onStart, isLoading, onDrawMode }) {
+export default function HomeScreen({ equation, setEquation, onStart, isLoading, onDrawMode, onStudyMode }) {
   const audioRef = useRef(null);
 
   useEffect(() => {
@@ -22,7 +22,7 @@ export default function HomeScreen({ equation, setEquation, onStart, isLoading, 
         contentContainerStyle={styles.container}
         keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>HaptiGraph</Text>
-        <Text style={styles.subtitle}>Adaptive haptic graph learning</Text>
+        <Text style={styles.subtitle}>Learning mode: type a function to hear and feel it</Text>
         <GraphInput
           equation={equation}
           onChangeEquation={setEquation}
@@ -34,6 +34,15 @@ export default function HomeScreen({ equation, setEquation, onStart, isLoading, 
           <Text style={styles.dividerText}>or</Text>
           <View style={styles.dividerLine} />
         </View>
+        <TouchableOpacity
+          style={styles.drawBtn}
+          onPress={onStudyMode}
+          accessibilityRole="button"
+          accessibilityLabel="Research study mode, for researchers"
+          accessibilityHint="Runs a counterbalanced study session with hidden graphs and local data logging">
+          <Text style={styles.drawBtnText}>Research study mode</Text>
+          <Text style={styles.drawBtnSub}>For researchers: hidden graphs, structured questions, local data log</Text>
+        </TouchableOpacity>
         <TouchableOpacity style={styles.drawBtn} onPress={onDrawMode}>
           <Text style={styles.drawBtnText}>✏️  Draw a Function</Text>
           <Text style={styles.drawBtnSub}>Sketch a curve and let the model classify it</Text>

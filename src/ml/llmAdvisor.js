@@ -23,7 +23,7 @@ const MAX_SESSIONS_SENT  = 20;
 // Module-level, like the bandit's Q-table: the mode and accepted preset carry
 // over between graphs until the app restarts.
 const state = {
-  mode:          'bandit',            // 'bandit' | 'claude'
+  mode:          'manual',            // 'manual' | 'bandit' | 'claude' (learning mode only)
   preset:        DEFAULT_PRESET,
   participantId: `P-${Math.random().toString(36).slice(2, 8)}`,  // anonymous, per launch
 };
@@ -33,7 +33,7 @@ export function getAdvisorState() {
 }
 
 export function setAdaptationMode(mode) {
-  state.mode = mode === 'claude' ? 'claude' : 'bandit';
+  state.mode = ['manual', 'bandit', 'claude'].includes(mode) ? mode : 'manual';
 }
 
 export function setPreset(presetId) {
