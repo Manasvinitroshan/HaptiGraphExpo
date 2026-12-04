@@ -1,14 +1,14 @@
 # HaptiGraph research folder: index and status
 
-**Last updated:** 2026-12-04 (Claude Code session). Start here in future sessions.
+**Last updated:** 2026-12-04 (Claude Code sessions: research audit, then development on `dev/pilot-readiness`). Start here in future sessions.
 
 ## Status at a glance
 
 - **PDFs:** 33 of 46 verified locally (27 supplied + 6 retrieved). 13 missing, of which **P17 and P29 are critical**: download them manually (`missing-papers.md`).
-- **Evidence:** all 33 available PDFs analysed by category → `evidence-matrix.md` (summary) and `evidence-records/` (details with page refs).
-- **Code audit:** done, no code changed → `codebase-audit.md`. Five S0 blockers, including: the stimulus is visible and spoken, neither modality encodes height or slope sign, regex reward, answer leakage across trials, and logs are not persistent.
-- **Roadmap:** PROPOSED, awaiting approval → `development-roadmap.md`.
-- **Protocol:** draft, not approved → `experimental-protocol.md`. Institutional approval is required before participants.
+- **Evidence:** all 33 available PDFs analysed → `evidence-matrix.md` and `evidence-records/`.
+- **Development (branch `dev/pilot-readiness`):** the six code-level blockers are fixed and covered by 163 passing tests → `implementation-status.md`. **Not pilot-ready:** physical-device validation (`device-testing-checklist.md`) and institutional approval are outstanding.
+- **Decisions:** approvals reviewed and uncovered items flagged → `design-decisions.md`.
+- **Protocol:** draft, not approved → `experimental-protocol.md`.
 
 ## Files
 
@@ -27,7 +27,9 @@
 | `novelty-threats.md` | Prior art vs. candidate contributions; unverified search leads flagged |
 | `research-gap.md` | Short statement of the working gap hypothesis |
 | `development-roadmap.md` | P0 (pilot blockers) / P1 / P2, with evidence, risk, validation tests, and a day plan |
-| `design-decisions.md` | Decision log (all PROPOSED) |
+| `implementation-status.md` | What is fixed in code, test evidence, what remains unverified, open items |
+| `device-testing-checklist.md` | Physical-device checks for iOS/Android incl. VoiceOver and TalkBack (not yet run) |
+| `design-decisions.md` | Decision log: approval coverage, implemented / not covered / needs review |
 | `experimental-protocol.md` | Draft pilot protocol |
 | `literature-review.md` | Original user notes. **Not a verified source.** |
 

@@ -1,5 +1,7 @@
 # HaptiGraph codebase audit against the literature
 
+> **Update 2026-12-04 (later):** the S0 blockers and most S1 findings below were addressed on branch `dev/pilot-readiness`; see `implementation-status.md`. This audit describes the **baseline** code (commit `128f03e`).
+
 **Date:** 2026-12-04 · **Scope:** `src/` (React Native / Expo 58), `server/` (Claude advisor), working tree including uncommitted changes. **No application code was modified.**
 **Method:** read source files; ran the pure parser and mapping modules (`graphParser.js`, `hapticsConfig.js`, copied unchanged into a scratch directory) under Node to check behaviour. No device or user testing was done. Physical actuator behaviour is **unverified**.
 **Evidence links** point to records in `evidence-records/` (PDF page refs there). "HYPOTHESIS" marks our inference.

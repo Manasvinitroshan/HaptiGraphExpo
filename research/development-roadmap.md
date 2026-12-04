@@ -1,6 +1,10 @@
 # Development roadmap: pilot readiness
 
-**Status:** PROPOSED, awaiting approval (2026-12-04). No application code has been changed. Per `CLAUDE.md`, significant changes need approval before implementation.
+**Status (updated 2026-12-04, after approval):** directions approved with conditions; implementation on branch `dev/pilot-readiness`.
+- **Done in code** (unit-tested, not device-validated): P0-1, P0-2, P0-3, P0-4, P0-5, P0-6, P0-7, P0-10, and P1-4 (test suite).
+- **Partly done:** P0-8 (global stop done; calibration not built). P1-2 is not done (speech on demand was not covered by the approvals).
+- **Open:** P0-9 (device bench test → `device-testing-checklist.md`), P0-11 (protocol and approvals), P1-1 (navigation, D-5 not covered), P1-3, P1-5, P1-6, P1-7.
+- See `implementation-status.md` and `design-decisions.md`.
 **Target:** pilot-ready build within one week (≈ 2026-12-11). "Pilot" here means **feasibility testing with a small number of blind or low-vision adults, only after institutional approval**. Engineering shake-down with team members may happen earlier.
 **Inputs:** `codebase-audit.md` (IDs A1–D5), `improvement-recommendations.md`, `evidence-records/`.
 
