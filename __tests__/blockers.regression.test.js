@@ -16,11 +16,18 @@ describe('Blocker 1: experimental mode never exposes the stimulus', () => {
   test('participant-facing views never contain the expression, family or answer key', () => {
     const session = createStudySession({ participantCode: 'P01', participantNumber: 1, seed: 7 });
     const expressions = session.plan.trials.map((t) => t.stimulus.expression);
+    const stimulusIds = session.plan.trials.map((t) => t.stimulus.id);
     let guard = 0;
     while (session.getView().phase !== 'complete' && guard++ < 500) {
       const json = JSON.stringify(session.getView());
-      for (const expr of expressions) expect(json).not.toContain(expr);
-      expect(json).not.toMatch(/correctOptionId|answerKey|family/);
+      for (const expr of expressions) {
+        // Very short expressions such as "x" occur inside ordinary words, so
+        // check them as exact JSON values; longer ones as substrings.
+        expect(json).not.toContain(JSON.stringify(expr));
+        if (expr.length >= 3) expect(json).not.toContain(expr);
+      }
+      for (const id of stimulusIds) expect(json).not.toContain(id);
+      expect(json).not.toMatch(/correctOptionId|answerKey|family|expression|stimulus|template/);
       session.autoAdvanceForTest();
     }
     expect(session.getView().phase).toBe('complete');

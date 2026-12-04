@@ -10,6 +10,7 @@
  */
 
 import Constants from 'expo-constants';
+import { assertNoStudySession } from '../study/studyGuard';
 import interactionLogger from './interactionLogger';
 import { DEFAULT_PRESET, PRESET_IDS } from '../constants/hapticPresets';
 import { DEFAULT_CUE_SET, describeLandmarkCue, matchingCueSet } from '../utils/landmarkCues';
@@ -52,6 +53,10 @@ export function getAdvisorUrl() {
 }
 
 async function postJson(path, body, timeoutMs) {
+  // No participant data may leave the device during a research session
+  // (approved 2026-12-04; research/codebase-audit.md C8). This is the only
+  // network path in this module, so the guard covers every advisor call.
+  assertNoStudySession('The Claude advisor');
   const url = `${getAdvisorUrl()}${path}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
