@@ -1,4 +1,12 @@
 /**
+ * @deprecated LEGACY (not used since 2026-12-04; kept for reference and to
+ * preserve the original implementation). Superseded by the per-trial design:
+ * src/feedback/encoding.js, src/ml/trialBandit.js, src/study/questions.js.
+ * Reasons: per-point exploration scrambled the encoding, one reward was
+ * credited to ~200 actions, and the regex reward mislabelled functions
+ * (research/codebase-audit.md A5, C1, C5). Do not wire back into the app.
+ */
+/**
  * useAdaptiveHaptics.js  (Expo version)
  *
  * Closed-loop RLHF hook. Identical logic to the bare-RN version but

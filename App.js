@@ -6,11 +6,15 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import DrawScreen from './src/screens/DrawScreen';
 import HomeScreen from './src/screens/HomeScreen';
 import LearningScreen from './src/screens/LearningScreen';
+import ResearchDataScreen from './src/screens/ResearchDataScreen';
+import StudySessionScreen from './src/screens/StudySessionScreen';
+import StudySetupScreen from './src/screens/StudySetupScreen';
 import SplashScreen from './src/screens/SplashScreen';
 import useGraphLearning from './src/hooks/useGraphLearning';
 
 export default function App() {
   const [screen, setScreen] = useState('splash');
+  const [studyConfig, setStudyConfig] = useState(null);
   const graphLearning = useGraphLearning();
 
   const handleStart = () => {
@@ -39,6 +43,7 @@ export default function App() {
             onStart={handleStart}
             isLoading={graphLearning.isLoading}
             onDrawMode={() => setScreen('draw')}
+            onStudyMode={() => setScreen('studySetup')}
           />
         )}
         {screen === 'learning' && (
@@ -50,6 +55,24 @@ export default function App() {
         )}
         {screen === 'draw' && (
           <DrawScreen onBack={() => setScreen('home')} />
+        )}
+        {/* Experimental mode: separate from learning mode; no equation entry,
+            hidden stimuli, persistent local log, advisor blocked. */}
+        {screen === 'studySetup' && (
+          <StudySetupScreen
+            onBack={() => setScreen('home')}
+            onOpenData={() => setScreen('researchData')}
+            onStart={(config) => { setStudyConfig(config); setScreen('studySession'); }}
+          />
+        )}
+        {screen === 'studySession' && studyConfig && (
+          <StudySessionScreen
+            config={studyConfig}
+            onExit={() => { setStudyConfig(null); setScreen('studySetup'); }}
+          />
+        )}
+        {screen === 'researchData' && (
+          <ResearchDataScreen onBack={() => setScreen('studySetup')} />
         )}
       </SafeAreaView>
     </SafeAreaProvider>

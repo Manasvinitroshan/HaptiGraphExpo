@@ -22,6 +22,7 @@ export default function useCuePlayback({ onEvent } = {}) {
   const [isPaused, setIsPaused] = useState(false);
   const [progress, setProgress] = useState(0);
   const [status, setStatus] = useState('idle');
+  const [currentIndex, setCurrentIndex] = useState(-1);
 
   const cancelledRef = useRef(false);
   const pausedRef = useRef(false);
@@ -44,12 +45,14 @@ export default function useCuePlayback({ onEvent } = {}) {
       if (ev.gapBeforeMs) await sleep(ev.gapBeforeMs);
       indexRef.current = i;
       const wait = playCueEvent(ev, landmarks, config);
+      setCurrentIndex(i);
       setProgress((i + 1) / events.length);
       if (i < events.length - 1) await sleep(wait);
     }
     if (runIdRef.current === runId && !cancelledRef.current) {
       setIsPlaying(false);
       setIsPaused(false);
+      setCurrentIndex(-1);
       setStatus('done');
       emit('playback_complete', { events: events.length });
     }
@@ -98,6 +101,7 @@ export default function useCuePlayback({ onEvent } = {}) {
     setIsPlaying(false);
     setIsPaused(false);
     setProgress(0);
+    setCurrentIndex(-1);
     setStatus('stopped');
     if (wasActive) emit('playback_stop');
   }, [isPlaying]);
@@ -107,5 +111,5 @@ export default function useCuePlayback({ onEvent } = {}) {
 
   const statusLabel = { idle: 'Ready', playing: 'Playing', paused: 'Paused', stopped: 'Stopped', done: 'Finished' }[status] ?? status;
 
-  return { isPlaying, isPaused, progress, status, statusLabel, play, pause, resume, stop };
+  return { isPlaying, isPaused, progress, currentIndex, status, statusLabel, play, pause, resume, stop };
 }

@@ -75,7 +75,7 @@ const interactionLogger = {
       responseTime: Number(entry.responseTime ?? 0),
       confidence:   Number(entry.confidence   ?? 0),
       reward:       Number(entry.reward       ?? 0),
-      mode:         entry.mode === 'claude' ? 'claude' : 'bandit',
+      mode:         ['claude', 'bandit', 'manual'].includes(entry.mode) ? entry.mode : 'manual',
       preset:       entry.preset ?? 'normal',
       landmarks:    entry.landmarks ?? null,   // immutable snapshot, safe to keep
       trueClass:    String(entry.trueClass  ?? ''),
