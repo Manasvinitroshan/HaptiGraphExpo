@@ -17,6 +17,14 @@
  *   responseTime: number,      // ms from playback-done to feedback submission
  *   confidence:   number,      // 0–1 user-reported confidence
  *   reward:       number,      // 0–1 computed reward
+ *   mode:         'bandit' | 'claude',   // which adaptation drove playback
+ *   preset:       'light' | 'normal' | 'heavy',  // bandit: most-used arm
+ *   landmarks:    { peak, valley, zeroCrossing: { vibration, sound } } | null,
+ *                              // landmark cues used (utils/landmarkCues.js)
+ *   trueClass:    string,      // function family played, e.g. 'cubic'
+ *   guessClass:   string,      // function family guessed
+ *   result:       'correct' | 'partial' | 'incorrect' | null,
+ *   comment:      string,      // optional free text from the participant
  *   timestamp:    number,      // unix ms
  * }
  */
@@ -67,6 +75,13 @@ const interactionLogger = {
       responseTime: Number(entry.responseTime ?? 0),
       confidence:   Number(entry.confidence   ?? 0),
       reward:       Number(entry.reward       ?? 0),
+      mode:         entry.mode === 'claude' ? 'claude' : 'bandit',
+      preset:       entry.preset ?? 'normal',
+      landmarks:    entry.landmarks ?? null,   // immutable snapshot, safe to keep
+      trueClass:    String(entry.trueClass  ?? ''),
+      guessClass:   String(entry.guessClass ?? ''),
+      result:       entry.result ?? null,
+      comment:      entry.comment ? String(entry.comment).slice(0, 500) : '',
       timestamp:    entry.timestamp ?? Date.now(),
     };
 

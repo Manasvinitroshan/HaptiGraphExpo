@@ -12,7 +12,7 @@
  *   // later:
  *   soundEngine.setRef(audioRef.current);
  *   soundEngine.playTone({ toneFreq: 392, toneVol: 0.5, toneWave: 'sine', delay: 90 });
- *   soundEngine.playFeature('peak');
+ *   soundEngine.playNotes([{ f: 523, t: 0, d: 80, v: 0.6 }]);
  */
 
 import { useEffect, useRef } from 'react';
@@ -83,27 +83,42 @@ function playTone(freq, vol, durMs, wave) {
 }
 
 /**
- * Play a landmark feature sound pattern.
- * peak         — ascending arpeggio  (C5 → E5 → G5)
- * valley       — descending arpeggio (G4 → E4 → C4)
- * zeroCrossing — neutral tick (A4)
+ * Play a sequence of notes (landmark cues), scheduled on the audio clock so
+ * the rhythm is exact. Each note: f Hz, t start offset ms, d duration ms,
+ * v volume 0–1, w waveform, e 'bell' for a struck, ringing envelope.
  */
-function playFeature(type) {
-  if (!ctx) return;
+function playNotes(notes) {
+  if (!ctx || !notes || !notes.length) return;
   if (ctx.state === 'suspended') ctx.resume();
 
-  if (type === 'peak') {
-    playTone(523, 0.55, 80,  'sine');
-    setTimeout(function(){ playTone(659, 0.65, 80,  'sine'); }, 70);
-    setTimeout(function(){ playTone(784, 0.75, 130, 'sine'); }, 140);
+  var base = ctx.currentTime + 0.01;
+  for (var i = 0; i < notes.length; i++) {
+    var n   = notes[i];
+    var vol = Math.max(0, Math.min(1, n.v == null ? 0.5 : n.v));
+    if (!vol) continue;
 
-  } else if (type === 'valley') {
-    playTone(392, 0.55, 80,  'sine');
-    setTimeout(function(){ playTone(330, 0.55, 80,  'sine'); }, 70);
-    setTimeout(function(){ playTone(261, 0.65, 130, 'sine'); }, 140);
+    var start = base + Math.max(0, n.t || 0) / 1000;
+    var dur   = Math.max(0.02, (n.d || 60) / 1000);
+    var osc   = ctx.createOscillator();
+    var gain  = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.type            = n.w || 'sine';
+    osc.frequency.value = n.f || 440;
 
-  } else if (type === 'zeroCrossing') {
-    playTone(440, 0.40, 45, 'triangle');
+    gain.gain.setValueAtTime(0, start);
+    if (n.e === 'bell') {
+      gain.gain.linearRampToValueAtTime(vol, start + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    } else {
+      var attack  = Math.min(0.008, dur * 0.1);
+      var release = Math.min(0.015, dur * 0.2);
+      gain.gain.linearRampToValueAtTime(vol, start + attack);
+      gain.gain.setValueAtTime(vol, start + dur - release);
+      gain.gain.linearRampToValueAtTime(0, start + dur);
+    }
+    osc.start(start);
+    osc.stop(start + dur + 0.01);
   }
 }
 
@@ -113,8 +128,8 @@ function handleMessage(event) {
     var data = JSON.parse(event.data);
     if (data.cmd === 'tone') {
       playTone(data.freq, data.vol, data.dur, data.wave);
-    } else if (data.cmd === 'feature') {
-      playFeature(data.type);
+    } else if (data.cmd === 'notes') {
+      playNotes(data.notes);
     } else if (data.cmd === 'resume') {
       if (ctx && ctx.state === 'suspended') ctx.resume();
     }

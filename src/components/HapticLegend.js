@@ -8,6 +8,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import useLandmarkCues from '../hooks/useLandmarkCues';
+import { cueSummary, playLandmarkCue } from '../utils/landmarkCues';
 import soundEngine from '../utils/soundEngine';
 
 const PREVIEW_DURATION = 5000;
@@ -118,40 +120,28 @@ const SECTIONS = [
       },
     ],
   },
-  {
+];
+
+// Landmark rows follow the participant's cue choices (Landmark cues card on
+// the learning screen), so the key always previews what playback will fire.
+const LANDMARK_ROWS = [
+  { landmark: 'peak',         icon: '🔔', label: 'Peak',   detail: 'Local maximum', intervalMs: 1200 },
+  { landmark: 'valley',       icon: '⚠️', label: 'Valley', detail: 'Local minimum', intervalMs: 1200 },
+  { landmark: 'zeroCrossing', icon: '✦',  label: 'Zero',   detail: 'Crosses y = 0', intervalMs: 900 },
+];
+
+function landmarkSection(cues) {
+  return {
     id: 'events',
     heading: 'Landmarks',
-    rows: [
-      {
-        icon: '🔔',
-        label: 'Peak',
-        detail: 'Local maximum',
-        preview: () => loop(() => {
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          soundEngine.playFeature('peak');
-        }, 1200),
-      },
-      {
-        icon: '⚠️',
-        label: 'Valley',
-        detail: 'Local minimum',
-        preview: () => loop(() => {
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-          soundEngine.playFeature('valley');
-        }, 1200),
-      },
-      {
-        icon: '✦',
-        label: 'Zero',
-        detail: 'Crosses y = 0',
-        preview: () => loop(() => {
-          Haptics.selectionAsync();
-          soundEngine.playFeature('zeroCrossing');
-        }, 900),
-      },
-    ],
-  },
-];
+    rows: LANDMARK_ROWS.map(({ landmark, icon, label, detail, intervalMs }) => ({
+      icon,
+      label,
+      detail: `${detail} · ${cueSummary(landmark, cues)}`,
+      preview: () => loop(() => playLandmarkCue(landmark), intervalMs),
+    })),
+  };
+}
 
 // ─── Row ──────────────────────────────────────────────────────────────────────
 
@@ -233,6 +223,8 @@ function LegendRow({ icon, label, detail, preview }) {
 
 export default function HapticLegend() {
   const [open, setOpen] = useState(false);
+  const cues = useLandmarkCues();
+  const sections = [...SECTIONS, landmarkSection(cues)];
   const rotateAnim = useRef(new Animated.Value(0)).current;
 
   function toggle() {
@@ -267,7 +259,7 @@ export default function HapticLegend() {
 
       {open && (
         <View style={styles.body}>
-          {SECTIONS.map((s) => (
+          {sections.map((s) => (
             <View key={s.id} style={styles.section}>
               <Text style={styles.sectionHeading}>{s.heading}</Text>
               {s.rows.map((r) => (

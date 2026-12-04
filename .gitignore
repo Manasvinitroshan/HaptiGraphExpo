@@ -42,3 +42,11 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Claude advisor server: API key and participant logs stay local
+.env
+server/logs/
+
+# Research library: copyrighted PDFs and their extracted full text stay local (see research/README.md)
+research/papers/
+research/extracted-text/

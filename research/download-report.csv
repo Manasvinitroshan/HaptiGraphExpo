@@ -1,0 +1,47 @@
+﻿ID,Status,Path or URL
+P01,PDF present; title + first author verified 2026-12-04,research/papers/01-accessible-graph-exploration/P01.pdf
+P02,PDF present; title + first author verified 2026-12-04,research/papers/01-accessible-graph-exploration/P02.pdf
+P03,Retrieved 2026-12-04 from arXiv 2403.00717 (CC BY 4.0 preprint; may differ from CHI camera-ready); title/author verified,research/papers/01-accessible-graph-exploration/P03.pdf
+P04,PDF present; title + first author verified 2026-12-04,research/papers/01-accessible-graph-exploration/P04.pdf
+P05,PDF present; title + first author verified 2026-12-04,research/papers/01-accessible-graph-exploration/P05.pdf
+P06,Retrieved 2026-12-04 from first-author site frank.computer (author copy of EuroVis 2022 paper); title/author verified,research/papers/01-accessible-graph-exploration/P06.pdf
+P07,PDF present; title + first author verified 2026-12-04,research/papers/02-audio-haptic-systems/P07.pdf
+P08,PDF present; title + first author verified 2026-12-04,research/papers/02-audio-haptic-systems/P08.pdf
+P09,PDF present; title + first author verified 2026-12-04,research/papers/02-audio-haptic-systems/P09.pdf
+P10,PDF present; title + first author verified 2026-12-04,research/papers/02-audio-haptic-systems/P10.pdf
+P11,PDF present; title + first author verified 2026-12-04,research/papers/02-audio-haptic-systems/P11.pdf
+P12,PDF present; title + first author verified 2026-12-04,research/papers/02-audio-haptic-systems/P12.pdf
+P13,PDF present; title + first author verified 2026-12-04,research/papers/03-mathematical-sonification/P13.pdf
+P14,PDF present; title + first author verified 2026-12-04,research/papers/03-mathematical-sonification/P14.pdf
+P15,Manual retrieval required,https://pubmed.ncbi.nlm.nih.gov/9394628/
+P16,MISSING: Crossref confirms record (Applied Cognitive Psychology 2005); no open copy found in search; retrieve via library.,https://doi.org/10.1002/acp.1146
+P17,"MISSING: Crossref + Europe PMC confirm record (TACCESS 2026, PMC13227614). PMC PDF endpoint returned a JS challenge page; Europe PMC fullTextXML returned HTTP 500. Download manually via browser from PMC.",https://pmc.ncbi.nlm.nih.gov/articles/PMC13227614/
+P18,PDF present; title + first author verified 2026-12-04,research/papers/04-experimental-evaluation/P18.pdf
+P19,Manual retrieval required,https://www.tandfonline.com/doi/abs/10.1080/01621459.1984.10478080
+P20,PDF present; title + first author verified 2026-12-04,research/papers/04-experimental-evaluation/P20.pdf
+P21,MISSING: indexed PDF URL returns 404; journal landing page redirects to journal home. Retrieve manually (JUS 4(3):114-123).,https://uxpajournal.org/
+P22,Manual retrieval required,https://www.psychologicalscience.org/journals/psychological-science/0956797613504966/
+P23,Retrieved 2026-12-04 from NSF Public Access Repository par.nsf.gov/servlets/purl/10522362; title/author verified,research/papers/05-mental-reconstruction/P23.pdf
+P24,Manual retrieval required,https://pubmed.ncbi.nlm.nih.gov/9064698/
+P25,Retrieved 2026-12-04 from nature.com (open access); title/author verified,research/papers/05-mental-reconstruction/P25.pdf
+P26,Manual retrieval required,https://www.nature.com/articles/nn.4656
+P27,Manual retrieval required,https://doi.org/10.1207/s15516709cog1202_4
+P28,Manual retrieval required,https://pubmed.ncbi.nlm.nih.gov/15050512/
+P29,"MISSING: Crossref confirms record (Applied Sciences 16(14):7137, 2026-07-16, CC BY 4.0). MDPI returned HTTP 403 to automated requests. Download manually via browser.",https://www.mdpi.com/2076-3417/16/14/7137
+P30,Retrieved 2026-12-04 from orbilu.uni.lu (author repository); title/author verified,research/papers/06-adaptive-feedback/P30.pdf
+P31,PDF present; title + first author verified 2026-12-04,research/papers/06-adaptive-feedback/P31.pdf
+P32,PDF present; title + first author verified 2026-12-04,research/papers/06-adaptive-feedback/P32.pdf
+P33,MISSING: Harvard DASH returned HTTP 429 twice (2026-12-04). Retry later or via library.,https://dash.harvard.edu/entities/publication/73120378-9736-6bd4-e053-0100007fdf3b
+P34,PDF present; title + first author verified 2026-12-04,research/papers/06-adaptive-feedback/P34.pdf
+P35,Retrieved 2026-12-04 from erichorvitz.com (author copy); title/author verified,research/papers/06-adaptive-feedback/P35.pdf
+P36,PDF present; title + first author verified 2026-12-04,research/papers/07-vibrotactile-perception/P36.pdf
+P37,PDF present; title + first author verified 2026-12-04,research/papers/07-vibrotactile-perception/P37.pdf
+P38,PDF present; title + first author verified 2026-12-04,research/papers/07-vibrotactile-perception/P38.pdf
+P39,MISSING: no open copy found in search (MPI-IS page lists record without full text); retrieve via library/IEEE Xplore.,https://doi.org/10.1109/JPROC.2012.2221071
+P40,PDF present; title + first author verified 2026-12-04,research/papers/07-vibrotactile-perception/P40.pdf
+P41,PDF present; title + first author verified 2026-12-04,research/papers/07-vibrotactile-perception/P41.pdf
+P42,PDF present; title + first author verified 2026-12-04,research/papers/08-bandit-personalization/P42.pdf
+P43,PDF present; title + first author verified 2026-12-04,research/papers/08-bandit-personalization/P43.pdf
+P44,PDF present; title + first author verified 2026-12-04,research/papers/08-bandit-personalization/P44.pdf
+P45,PDF present; title + first author verified 2026-12-04,research/papers/08-bandit-personalization/P45.pdf
+P46,PDF present; title + first author verified 2026-12-04,research/papers/08-bandit-personalization/P46.pdf

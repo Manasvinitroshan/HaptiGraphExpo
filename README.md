@@ -1,135 +1,17 @@
-# HaptiGraph
+# HaptiGraph research library
 
-**Adaptive haptic-acoustic rendering of mathematical functions for accessible graph comprehension.**
+All 46 original paper entries, eight categories, existing literature notes and Claude Code research instructions are included. See `research/paper-index.md` for publication links, direct PDF links, and corrections; `research/paper-index.csv` is the machine-readable manifest.
 
-HaptiGraph lets users explore mathematical graphs through vibration and sound — no screen required. As a user traverses a function, the phone vibrates at intensities and rhythms that encode slope, curvature, and key landmarks (peaks, valleys, zero-crossings). An on-device adaptive engine (multi-armed bandit + reward model) personalises the feedback pattern over time based on the user's self-reported comprehension.
+**No PDFs are included yet.** Public web research worked, but the download runtime could not retrieve binary files. 31 direct PDF URLs were identified, and remaining references have publication or repository links. The direct Stanford link for P07 failed in web retrieval; try its project page. Some author lists remain abbreviated; six entries have no confirmed DOI. The index does not assert that all full texts are free or that the original literature notes are accurate.
 
----
+## Download on your Mac
 
-## Requirements
+Unzip the archive, open Terminal, and change into the extracted folder. Run:
 
-| Tool | Version |
-|------|---------|
-| Node.js | ≥ 18 |
-| npm | ≥ 9 |
-| Expo CLI | ≥ 0.18 (bundled via npx) |
-| Expo Go app | Latest (iOS or Android) |
-
-No native build or Xcode/Android Studio required — runs entirely through **Expo Go**.
-
----
-
-## Setup
-
-```bash
-# 1. Clone the repo
-git clone https://github.com/Manasvinitroshan/HaptiGraphExpo.git
-cd HaptiGraphExpo
-
-# 2. Install dependencies
-npm install
-
-# 3. Start the dev server
-npx expo start
+```sh
+python3 download_papers.py
 ```
 
-Scan the QR code with **Expo Go** on your phone (iOS or Android).
+The script uses Python's standard library, makes requests only to the indexed public PDF URLs, checks PDF signatures, and checks likely titles if `pdftotext` is installed (optional: `brew install poppler`). It does not bypass paywalls or log in to sites. It saves successful files in the existing category folders using P01–P46 IDs and updates `research/paper-index.csv` plus `research/download-report.csv`. Review all downloaded PDFs for the correct publication/version; a preliminary title match is not conclusive. Use the publisher and university repository links for failures or manual retrieval through TAMU library.
 
-To target a specific platform:
-
-```bash
-npx expo start --ios      # iOS simulator
-npx expo start --android  # Android emulator
-```
-
-If port 8081 is busy:
-
-```bash
-npx expo start --port 8082
-```
-
----
-
-## Project Structure
-
-```
-HaptiGraphExpo/
-├── App.js                          # Root — splash → home → learning
-├── src/
-│   ├── screens/
-│   │   ├── SplashScreen.js         # Animated launch screen
-│   │   ├── HomeScreen.js           # Equation input
-│   │   └── LearningScreen.js       # Graph + haptic playback
-│   ├── components/
-│   │   ├── GraphInput.js           # Math equation input + keyboard
-│   │   ├── GraphVisualizer.js      # SVG graph with feature annotations
-│   │   ├── HapticController.js     # Playback controls (play/pause/stop)
-│   │   ├── HapticLegend.js         # Interactive feedback key (5 s previews)
-│   │   └── AudioEngine.js          # Hidden WebView running Web Audio API
-│   ├── utils/
-│   │   ├── graphParser.js          # Recursive-descent parser → AST → sampler
-│   │   ├── hapticEngine.js         # Sequence builder + haptic player
-│   │   └── soundEngine.js          # JS bridge to AudioEngine WebView
-│   ├── constants/
-│   │   └── hapticsConfig.js        # Slope/curvature thresholds, feature patterns
-│   ├── hooks/
-│   │   ├── useGraphLearning.js     # State + session management
-│   │   ├── useHaptics.js           # Haptic playback loop
-│   │   └── useAdaptiveHaptics.js   # Bandit-driven adaptive overrides
-│   └── ml/
-│       ├── adaptiveEngine.js       # Orchestrates bandit + reward model
-│       ├── banditModel.js          # ε-greedy multi-armed bandit
-│       ├── rewardModel.js          # Reward signal from user confidence
-│       └── interactionLogger.js    # Session event logger
-```
-
----
-
-## How It Works
-
-### 1. Equation Parsing
-`graphParser.js` implements a full recursive-descent parser — no `eval`. The equation string is tokenised, parsed to an AST, and compiled to a reusable evaluator function. 201 points are sampled over x ∈ [−10, 10].
-
-### 2. Numerical Analysis
-For each sample point, first and second derivatives are computed via central differences (O(h²) error). These drive the haptic mapping:
-
-| Signal | Source | Encoding |
-|--------|--------|----------|
-| Vibration intensity | Slope \|f'(x)\| | Light / Medium / Heavy impact |
-| Pulse speed | Curvature \|f''(x)\| | 160 / 90 / 35 ms delay |
-| Feature event | Landmark type | Distinct notification pattern |
-
-### 3. Adaptive Engine
-An ε-greedy multi-armed bandit selects from haptic intensity presets. After each session the user reports their equation guess and confidence; the reward model converts this to a scalar reward and updates the bandit arm weights.
-
-### 4. Audio
-Sound feedback is generated by a hidden WebView running the Web Audio API (`AudioEngine.js`). Tone frequency tracks the normalised y position of each point; tone waveform and volume encode slope intensity.
-
----
-
-## Key Dependencies
-
-```json
-"expo":                    "~54.0.33",
-"expo-haptics":            "~15.0.8",
-"react-native-svg":        "15.8.0",
-"react-native-webview":    "13.12.5",
-"react-native-safe-area-context": "4.12.0"
-```
-
-Full list in `package.json`.
-
----
-
-## Running on a Physical Device
-
-1. Install **Expo Go** from the App Store / Google Play.
-2. Run `npx expo start` in the project directory.
-3. Scan the QR code. Haptic feedback requires a physical device — simulators do not vibrate.
-
----
-
-## Notes
-
-- Sound playback uses `react-native-webview` to host a Web Audio API context. On first load there may be a 1–2 s warm-up delay.
-- The adaptive engine state persists in React component state only — it resets on app restart.
+After downloading, copy `research/` into your HaptiGraph repository and merge `CLAUDE.md` with existing instructions. Ask Claude Code to analyze only actual PDFs and distinguish them from your original notes. Do not use an index entry as evidence for paper findings. Keep copyrighted PDFs private and out of public version control.
