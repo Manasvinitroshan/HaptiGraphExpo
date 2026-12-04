@@ -7,10 +7,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
-import * as Haptics from 'expo-haptics';
+import { ENCODING } from '../constants/encodingConfig';
+import { DEFAULT_PRESET } from '../constants/hapticPresets';
+import { hapticForSlope, pitchForHeight } from '../feedback/encoding';
+import { fireHaptic, fireTone } from '../feedback/player';
 import useLandmarkCues from '../hooks/useLandmarkCues';
 import { cueSummary, playLandmarkCue } from '../utils/landmarkCues';
-import soundEngine from '../utils/soundEngine';
 
 const PREVIEW_DURATION = 5000;
 
@@ -23,101 +25,47 @@ function loop(fn, intervalMs) {
   return () => clearInterval(id);
 }
 
-/**
- * Repeats a burst pattern every cycleMs.
- * burstOffsets: array of ms offsets within a cycle to fire fn.
- * Returns stop().
- */
-function burstLoop(fn, burstOffsets, cycleMs) {
-  const timers = [];
-
-  function scheduleBurst() {
-    burstOffsets.forEach((offset) => {
-      timers.push(setTimeout(fn, offset));
-    });
-  }
-
-  scheduleBurst();
-  const id = setInterval(() => {
-    scheduleBurst();
-  }, cycleMs);
-
-  return () => {
-    clearInterval(id);
-    timers.forEach(clearTimeout);
-  };
-}
-
 // ─── Preview definitions ──────────────────────────────────────────────────────
+// Previews use the same encoder primitives and player as real playback
+// (src/feedback/encoding.js, player.js), so the key cannot drift from what a
+// graph actually sounds and feels like. Encoding approved 2026-12-04:
+// pitch = height; vibration rhythm = slope direction; strength = steepness.
+
+const PERIOD = ENCODING.pointIntervalMs * ENCODING.hapticEveryN;
+
+const tonePreview = (heightFraction) => () => loop(() => {
+  fireTone({ freq: pitchForHeight(heightFraction), volume: ENCODING.toneVolume, durMs: PERIOD });
+}, PERIOD);
+
+const hapticPreview = (slopeClass, direction) => () => loop(() => {
+  fireHaptic(hapticForSlope(slopeClass, direction, DEFAULT_PRESET));
+}, PERIOD);
 
 const SECTIONS = [
   {
-    id: 'intensity',
-    heading: 'Vibration — slope',
+    id: 'height',
+    heading: 'Sound pitch: height of the curve',
     rows: [
-      {
-        icon: '〰',
-        label: 'Flat',
-        detail: 'Gentle tap',
-        preview: () => loop(() => {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          soundEngine.playTone({ toneFreq: 261, toneVol: 0.35, toneWave: 'sine', delay: 160 });
-        }, 160),
-      },
-      {
-        icon: '📈',
-        label: 'Slope',
-        detail: 'Medium pulse',
-        preview: () => loop(() => {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-          soundEngine.playTone({ toneFreq: 392, toneVol: 0.5, toneWave: 'sine', delay: 90 });
-        }, 90),
-      },
-      {
-        icon: '⚡',
-        label: 'Steep',
-        detail: 'Strong buzz',
-        preview: () => loop(() => {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-          soundEngine.playTone({ toneFreq: 523, toneVol: 0.7, toneWave: 'triangle', delay: 75 });
-        }, 75),
-      },
+      { icon: '⬇', label: 'Low', detail: 'Bottom of the graph', preview: tonePreview(0) },
+      { icon: '➡', label: 'Middle', detail: 'Middle height', preview: tonePreview(0.5) },
+      { icon: '⬆', label: 'High', detail: 'Top of the graph', preview: tonePreview(1) },
     ],
   },
   {
-    id: 'speed',
-    heading: 'Pulse speed — curvature',
+    id: 'direction',
+    heading: 'Vibration rhythm: direction',
     rows: [
-      {
-        icon: '🐢',
-        label: 'Slow',
-        detail: '160 ms apart',
-        // 2-pulse burst then rest: fires at 0ms and 160ms, cycle every 700ms
-        preview: () => burstLoop(() => {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          soundEngine.playTone({ toneFreq: 330, toneVol: 0.4, toneWave: 'sine', delay: 160 });
-        }, [0, 160], 700),
-      },
-      {
-        icon: '🚶',
-        label: 'Medium',
-        detail: '90 ms apart',
-        // 3-pulse burst: 0, 90, 180ms, cycle every 650ms
-        preview: () => burstLoop(() => {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-          soundEngine.playTone({ toneFreq: 392, toneVol: 0.5, toneWave: 'sine', delay: 90 });
-        }, [0, 90, 180], 650),
-      },
-      {
-        icon: '🏃',
-        label: 'Rapid',
-        detail: '35 ms apart',
-        // 4-pulse burst: 0, 50, 100, 150ms, cycle every 600ms
-        preview: () => burstLoop(() => {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-          soundEngine.playTone({ toneFreq: 523, toneVol: 0.65, toneWave: 'square', delay: 50 });
-        }, [0, 50, 100, 150], 600),
-      },
+      { icon: '↗', label: 'Rising', detail: 'Single pulses', preview: hapticPreview('steep', 'rising') },
+      { icon: '↘', label: 'Falling', detail: 'Double pulses', preview: hapticPreview('steep', 'falling') },
+      { icon: '〰', label: 'Flat', detail: 'Light ticks', preview: hapticPreview('flat', 'none') },
+    ],
+  },
+  {
+    id: 'steepness',
+    heading: 'Vibration strength: steepness',
+    rows: [
+      { icon: '◔', label: 'Gentle slope', detail: 'Lighter pulses', preview: hapticPreview('moderate', 'rising') },
+      { icon: '●', label: 'Steep slope', detail: 'Stronger pulses', preview: hapticPreview('steep', 'rising') },
     ],
   },
 ];

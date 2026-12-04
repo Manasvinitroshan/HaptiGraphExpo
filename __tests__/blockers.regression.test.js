@@ -39,8 +39,9 @@ describe('Blocker 2: pitch encodes height and vibration encodes slope direction'
     });
 
   test('pitch rises with y for y = x and falls for y = -x', () => {
-    const up = enc('x').map((e) => e.tone.freq);
-    const down = enc('-x').map((e) => e.tone.freq);
+    // Landmark points play their landmark cue instead of a tone, so skip them.
+    const up = enc('x').filter((e) => e.tone).map((e) => e.tone.freq);
+    const down = enc('-x').filter((e) => e.tone).map((e) => e.tone.freq);
     expect(up[up.length - 1]).toBeGreaterThan(up[0]);
     expect(down[down.length - 1]).toBeLessThan(down[0]);
   });
