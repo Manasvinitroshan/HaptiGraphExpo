@@ -38,10 +38,12 @@ function setRef(ref) {
  *   delay:    number,   ms — used to set tone duration (~40% of delay)
  * }} params
  */
-function playTone({ toneFreq, toneVol, toneWave, delay }) {
+function playTone({ toneFreq, toneVol, toneWave, delay, durMs }) {
   if (_muted || !_webviewRef) return;
   try {
-    const dur = Math.max(20, Math.round((delay ?? 80) * 0.4));
+    // durMs (new encoder) sets the tone length directly; otherwise the legacy
+    // behaviour of 40% of the pulse delay is kept.
+    const dur = Math.max(20, Math.round(durMs ?? (delay ?? 80) * 0.4));
     _webviewRef.postMessage(JSON.stringify({
       cmd:  'tone',
       freq: toneFreq ?? 392,
