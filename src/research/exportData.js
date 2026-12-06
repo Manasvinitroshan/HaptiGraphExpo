@@ -15,7 +15,7 @@ export const TRIAL_COLUMNS = [
   'trial_id', 'kind', 'stimulus_id', 'stimulus_set', 'preset',
   'bandit_decision_id', 'bandit_explored', 'bandit_propensity', 'bandit_reward',
   'correct', 'total', 'accuracy', 'exploration_ms', 'plays', 'question_time_ms',
-  'reconstruction_ms', 'photo_label', 'trial_start_iso',
+  'reconstruction_ms', 'photo_label', 'trial_start_iso', 'key_previews',
 ];
 
 export const RESPONSE_COLUMNS = [
@@ -47,6 +47,7 @@ function index(events) {
     else if (e.type === 'bandit_decision') t.decision = e;
     else if (e.type === 'bandit_reward') t.reward = e;
     else if (e.type === 'reconstruction_end') t.recon = e;
+    else if (e.type === 'cue_key_preview') t.keyPreviews = (t.keyPreviews ?? 0) + 1;
   }
   return { session, byTrial };
 }
@@ -81,6 +82,7 @@ export function buildTrialRows(events) {
       reconstruction_ms: t.end.reconstructionMs,
       photo_label: t.recon?.photoLabel,
       trial_start_iso: iso(t.start?.t),
+      key_previews: t.keyPreviews ?? 0,
     });
   }
   return rows;
