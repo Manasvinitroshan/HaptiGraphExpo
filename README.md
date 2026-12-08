@@ -18,18 +18,45 @@ HaptiGraph is a research prototype for nonvisual graph comprehension. It asks wh
 
 ### Design choices
 
-- **Pitch shows height.** Higher on the curve means higher pitch, from 220 to 880 Hz (two octaves) on a log scale, because pitch is heard roughly logarithmically.
-- **Vibration rhythm shows direction.** Rising is one pulse and falling is two. Slope size alone doesn't tell you whether the curve is going up or down, and rhythm is the vibration property people tell apart most reliably on phones.
-- **Vibration strength shows steepness.** There are only two levels, moderate and steep, plus a light tick on flat stretches, because fewer levels are easier to tell apart. Steepness is the angle of the curve as displayed, so the levels match what the graph looks like rather than raw slope values.
-- **Landmarks get their own cues.** Peaks, valleys and zero crossings each get a distinct cue, played once. Users can change them, and every trial logs which cues were used rather than assuming custom cues help.
-- **No concavity cue (yet).** The second derivative is left out of the pilot to keep the number of things to learn small. It can be added later as a separate factor.
+Numbers in brackets refer to the [references](#references) below.
+
+- **Pitch shows height.** Higher on the curve means higher pitch, as in earlier function and graph sonification work [1–4]. The range is 220–880 Hz on a log (musical) scale, because perceived pitch grows more slowly than frequency [5]. It spans two octaves, narrower than the 3.7 octaves in [4], whose authors suggest the changing pitch may have stretched participants' sense of the graph's scale.
+- **Vibration rhythm shows direction.** Rising is one pulse and falling is two. Slope size alone doesn't tell you whether the curve is going up or down. In tacton studies, rhythm was the most reliably identified vibration parameter (93% in [6], 96.7% in [7]).
+- **Vibration strength shows steepness.** There are only two levels, moderate and steep, plus a light tick on flat stretches. In [7], three-parameter tactons were identified 81% of the time with two roughness levels but only 48% with three. Steepness is the angle of the curve as displayed, so the levels match what the graph looks like rather than raw slope values.
+- **Landmarks get their own cues.** Peaks, valleys and zero crossings each get one distinct cue, following the earcons for minima, maxima and axis intersections in [1] and the bell for axis intersections in [3]. Vibration patterns differ by rhythm [6, 8], and sounds can share a vibration's rhythm, as in crossmodal icons [9]. Users can change the cues. Letting people choose their own tactile signals did not improve recall in [10], so every trial logs the cues it used rather than assuming custom cues help.
+- **No concavity cue (yet).** The second derivative is left out of the pilot to keep the number of things to learn small, since identification falls as dimensions and levels are added [7]. It can be added later as a separate factor.
 - **One encoder for all conditions.** The three conditions differ only in the vibration channel, so a comparison tests that one variable. Strength presets (Light, Normal, Heavy) change only how strong the vibration feels, never the sound, timing or rhythm.
-- **Adaptation per trial, not per point.** The bandit chooses one preset per trial and is rewarded once, with that trial's question accuracy. It logs the probability of each choice so policies can be evaluated offline. With pilot-sized samples, the adaptive condition is exploratory, and no personalization benefit is claimed.
-- **Structured questions instead of typed equations.** Participants answer questions about direction at each end, the number of peaks, valleys and zeros, where the highest point is, and which end is higher. In study sessions they also rebuild the curve by hand. Typing an equation would test typing skill, not understanding.
+- **Adaptation per trial, not per point.** An ε-greedy bandit [12] chooses one preset per trial and is rewarded once, with that trial's question accuracy. It logs the probability of each choice so policies can be evaluated offline later [13]. Bandit guarantees assume many trials and stable rewards [12], which a short pilot with practice effects doesn't give. The adaptive condition is therefore exploratory, and no personalization benefit is claimed.
+- **Structured questions instead of typed equations.** Participants answer questions about direction at each end, the number of peaks, valleys and zeros, where the highest point is, and which end is higher. These cover the locate, browse, identify and compare task types of [11]. In study sessions they also rebuild the curve by hand, following the Wikki Stix reconstruction task in [4]. Typing an equation would test typing skill, not understanding.
 - **Clean study sessions.** The function is never shown or spoken, each function is used once, test trials give no feedback, and condition order is counterbalanced. Every event goes to an append-only log on the phone. Claude mode is blocked during sessions, so no participant data leaves the device.
 - **User control.** A stop control is always available. In learning mode, users can switch to sound only and adjust vibration strength.
 
+Most of these findings come from dedicated actuators, desktop setups or sighted participants. Whether they hold on phone vibration motors for blind and low-vision users is what device testing and the pilot will check.
+
+### Future work: LLM-driven personalization
+
+Jiang et al. [14] built an LLM-powered assistant that dynamically controls and personalizes electrotactile feedback to help blind and low-vision people preview maps and routes. HaptiGraph's learning mode includes an early Claude-based prototype that suggests a vibration preset from a user's recent practice rounds (see [Optional: Claude mode](#optional-claude-mode)). It is not part of the study, and it is blocked during study sessions for privacy and reproducibility.
+
+Bringing LLM-driven personalization into the study is future work. This includes adapting feedback to a user's specific comprehension errors and comparing it with the bandit, which would need ethics approval for sending data to a third party.
+
 **Status:** the pilot has not been run. Testing on real phones and institutional approval come first.
+
+### References
+
+1. D. Ahmetovic, C. Bernareggi, J. Guerreiro, S. Mascetti, A. Capietto. 2019. AudioFunctions.web: Multimodal Exploration of Mathematical Function Graphs. [doi:10.1145/3315002.3317560](https://doi.org/10.1145/3315002.3317560)
+2. D. Fan, A. F. Siu, W.-S. A. Law, R. R. Zhen, S. O'Modhrain, S. Follmer. 2022. Slide-Tone and Tilt-Tone: 1-DOF Haptic Techniques for Conveying Shape Characteristics of Graphs to Blind Users. [doi:10.1145/3491102.3517790](https://doi.org/10.1145/3491102.3517790)
+3. S. Gatto, O. Gaggi, L. Grosseti, L. Guiotto Nai Fovino. 2024. Accessible Mathematics: Representation of Functions Through Sound and Touch. [doi:10.1109/ACCESS.2024.3448509](https://doi.org/10.1109/ACCESS.2024.3448509)
+4. W. J. Robinson-Moore, M. Kalal, J. L. Tennison, N. A. Giudice, J. L. Gorlewicz. 2024. Spatial Audio-Enhanced Multimodal Graph Rendering for Efficient Data Trend Learning on Touchscreen Devices. [doi:10.1145/3613904.3641959](https://doi.org/10.1145/3613904.3641959)
+5. B. N. Walker. 2002. Magnitude Estimation of Conceptual Data Dimensions for Use in Sonification. [doi:10.1037/1076-898X.8.4.211](https://doi.org/10.1037/1076-898X.8.4.211)
+6. L. M. Brown, S. A. Brewster, H. C. Purchase. 2005. A First Investigation into the Effectiveness of Tactons. [doi:10.1109/WHC.2005.6](https://doi.org/10.1109/WHC.2005.6)
+7. L. M. Brown, S. A. Brewster, H. C. Purchase. 2006. Multidimensional Tactons for Non-Visual Information Presentation in Mobile Devices. [doi:10.1145/1152215.1152265](https://doi.org/10.1145/1152215.1152265)
+8. S. Brewster, L. M. Brown. 2004. Tactons: Structured Tactile Messages for Non-Visual Information Display. [eprints.gla.ac.uk/3443](https://eprints.gla.ac.uk/3443)
+9. E. Hoggan. 2010. Crossmodal Audio and Tactile Interaction with Mobile Touchscreens. PhD thesis, University of Glasgow. [theses.gla.ac.uk/1863](https://theses.gla.ac.uk/1863)
+10. M. Enriquez, K. MacLean. 2008. The Role of Choice in Longitudinal Recall of Meaningful Tactile Signals. [cs.ubc.ca/labs/spin/node/100](https://www.cs.ubc.ca/labs/spin/node/100)
+11. M. Brehmer, T. Munzner. 2013. A Multi-Level Typology of Abstract Visualization Tasks. [doi:10.1109/TVCG.2013.124](https://doi.org/10.1109/TVCG.2013.124)
+12. P. Auer, N. Cesa-Bianchi, P. Fischer. 2002. Finite-Time Analysis of the Multiarmed Bandit Problem. [doi:10.1023/A:1013689704352](https://doi.org/10.1023/A:1013689704352)
+13. L. Li, W. Chu, J. Langford, R. E. Schapire. 2010. A Contextual-Bandit Approach to Personalized News Article Recommendation. [doi:10.1145/1772690.1772758](https://doi.org/10.1145/1772690.1772758)
+14. C. Jiang, Y. Fan, J. Xie, E. Kuang, K. Zhang, M. Fan. 2026. LLM-Powered Assistant with Electrotactile Feedback to Assist Blind and Low Vision People with Maps and Routes Preview. *International Journal of Human-Computer Studies* 207. [HKUST research portal](https://researchportal.hkust.edu.hk/en/publications/llm-powered-assistant-with-electrotactile-feedback-to-assist-blin/)
 
 ---
 
@@ -66,7 +93,7 @@ npx expo start --tunnel       # if the phone can't reach your computer on the lo
 
 ## Optional: Claude mode
 
-The learning screen can ask Claude to suggest a vibration setting. This needs a small local server that holds your Anthropic API key, so the key never ships inside the app.
+The learning screen can ask Claude to suggest a vibration setting. This is an early prototype for future work, and it isn't used in study sessions. It needs a small local server that holds your Anthropic API key, so the key never ships inside the app.
 
 ```bash
 npm run advisor:install                              # first time only
