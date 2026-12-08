@@ -1,4 +1,12 @@
 /**
+ * @deprecated LEGACY (not used since 2026-12-04; kept for reference and to
+ * preserve the original implementation). Superseded by the per-trial design:
+ * src/feedback/encoding.js, src/ml/trialBandit.js, src/study/questions.js.
+ * Reasons: per-point exploration scrambled the encoding, one reward was
+ * credited to ~200 actions, and the regex reward mislabelled functions
+ * (research/codebase-audit.md A5, C1, C5). Do not wire back into the app.
+ */
+/**
  * useAdaptiveHaptics.js  (Expo version)
  *
  * Closed-loop RLHF hook. Identical logic to the bare-RN version but
@@ -19,7 +27,14 @@ import { getAdaptiveHaptic } from '../ml/adaptiveEngine';
 import interactionLogger from '../ml/interactionLogger';
 import banditModel from '../ml/banditModel';
 import { computeReward } from '../ml/rewardModel';
+import { DEFAULT_PRESET, applyPreset, presetForArm } from '../constants/hapticPresets';
 import { buildHapticSequence, playHapticEvent } from '../utils/hapticEngine';
+import {
+  getLandmarkCues,
+  landmarkHoldMs,
+  playLandmarkCue,
+  stopLandmarkSpeech,
+} from '../utils/landmarkCues';
 import soundEngine from '../utils/soundEngine';
 
 export default function useAdaptiveHaptics() {
@@ -38,6 +53,10 @@ export default function useAdaptiveHaptics() {
   const totalRef            = useRef(0);
   const sessionActionsRef   = useRef([]);
   const playbackDoneTimeRef = useRef(0);
+  // 'bandit': per-point arm chosen by the bandit (original behaviour).
+  // 'claude': fixed gain preset the participant accepted from Claude.
+  // landmarks: the participant's landmark cues, fixed for the whole session.
+  const sessionConfigRef    = useRef({ mode: 'bandit', preset: DEFAULT_PRESET, landmarks: getLandmarkCues() });
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -48,6 +67,7 @@ export default function useAdaptiveHaptics() {
   const runLoop = useCallback(async (sequence) => {
     const total = sequence.length;
     totalRef.current = total;
+    const { mode, preset, landmarks } = sessionConfigRef.current;
 
     for (let i = 0; i < total; i++) {
       if (cancelledRef.current) break;
@@ -60,21 +80,31 @@ export default function useAdaptiveHaptics() {
 
       const event = sequence[i];
 
-      // Bandit selects action for this point's state
-      const adaptiveEvent = getAdaptiveHaptic(
+      // The bandit picks this point's action (speed, volume, tap strength).
+      // Claude mode keeps its speed and volume variation, but the accepted
+      // preset sets tap strength and scales the volume. Claude-mode sessions
+      // never update the bandit (see sessionActionsRef below).
+      const banditEvent = getAdaptiveHaptic(
         { slope: event.slope, curvature: event.curvature, feature: event.feature },
         banditModel,
       );
+      const adaptiveEvent = mode === 'claude'
+        ? applyPreset(event, preset, banditEvent)
+        : banditEvent;
 
-      playHapticEvent(adaptiveEvent);
+      let delay = adaptiveEvent.delay;
 
-      // Play sound in sync with haptic — feature landmarks get arpeggios,
-      // baseline points get a pitch driven by slope magnitude:
-      //   |slope| ≈ 0  →  low pitch  (~150 Hz)
-      //   |slope| ≥ 10 →  high pitch (~900 Hz)
       if (adaptiveEvent.feature) {
-        soundEngine.playFeature(adaptiveEvent.feature);
+        // Landmarks fire the participant's chosen cue in both modes
+        // (utils/landmarkCues.js), held long enough not to be cut off.
+        playLandmarkCue(adaptiveEvent.feature, landmarks);
+        delay = Math.max(delay, landmarkHoldMs(adaptiveEvent.feature, landmarks));
       } else {
+        playHapticEvent(adaptiveEvent);
+
+        // Baseline points: tone pitch driven by slope magnitude,
+        //   |slope| ≈ 0  →  low pitch  (~150 Hz)
+        //   |slope| ≥ 10 →  high pitch (~900 Hz)
         const slopeAbs  = Math.abs(event.slope ?? 0);
         const MIN_FREQ  = 150;
         const MAX_FREQ  = 900;
@@ -86,23 +116,26 @@ export default function useAdaptiveHaptics() {
         );
         soundEngine.playTone({
           toneFreq: slopeFreq,
-          toneVol:  adaptiveEvent.action?.toneVol  ?? 0.5,
+          toneVol:  adaptiveEvent.toneVol ?? adaptiveEvent.action?.toneVol ?? 0.5,
           toneWave: adaptiveEvent.action?.toneWave ?? 'sine',
           delay:    adaptiveEvent.delay,
         });
       }
 
-      // Record action for reward update later
-      sessionActionsRef.current.push({
-        stateKey:  adaptiveEvent.stateKey,
-        actionIdx: adaptiveEvent.actionIdx,
-      });
+      // Record bandit actions for the reward update later. Claude-mode
+      // sessions are not credited to the bandit, so the two stay separate.
+      if (mode === 'bandit') {
+        sessionActionsRef.current.push({
+          stateKey:  adaptiveEvent.stateKey,
+          actionIdx: adaptiveEvent.actionIdx,
+        });
+      }
 
       indexRef.current = i;
       setCurrentIndex(i);
       setProgress((i + 1) / total);
 
-      if (i < total - 1) await sleep(adaptiveEvent.delay);
+      if (i < total - 1) await sleep(delay);
     }
 
     if (!cancelledRef.current) {
@@ -115,12 +148,22 @@ export default function useAdaptiveHaptics() {
     }
   }, [waitWhilePaused]);
 
-  const playAdaptiveHaptics = useCallback((graphData) => {
+  /**
+   * @param {Object} graphData
+   * @param {{ mode?: 'bandit'|'claude', preset?: 'light'|'normal'|'heavy' }} [config]
+   */
+  const playAdaptiveHaptics = useCallback((graphData, config) => {
     if (isPlaying) return;
     if (!graphData?.points?.length) { setStatus('idle'); return; }
 
     const sequence = buildHapticSequence(graphData);
     if (!sequence.length) { setStatus('idle'); return; }
+
+    sessionConfigRef.current = {
+      mode:      config?.mode === 'claude' ? 'claude' : 'bandit',
+      preset:    config?.preset ?? DEFAULT_PRESET,
+      landmarks: getLandmarkCues(),   // snapshot: changes apply from the next play
+    };
 
     cancelledRef.current        = false;
     pausedRef.current           = false;
@@ -145,6 +188,7 @@ export default function useAdaptiveHaptics() {
   const stopHaptics = useCallback(() => {
     cancelledRef.current = true;
     pausedRef.current    = false;
+    stopLandmarkSpeech();
     setIsPlaying(false);
     setIsPaused(false);
     setProgress(0);
@@ -171,8 +215,9 @@ export default function useAdaptiveHaptics() {
    * @param {string} userGuess      e.g. "x^2"
    * @param {number} confidence     0–1
    * @param {string} trueFunction   the actual equation played
+   * @param {{ comment?: string }} [extras]  optional free-text comment
    */
-  const submitUserFeedback = useCallback((userGuess, confidence, trueFunction) => {
+  const submitUserFeedback = useCallback((userGuess, confidence, trueFunction, extras) => {
     const responseTime = playbackDoneTimeRef.current > 0
       ? Date.now() - playbackDoneTimeRef.current
       : 0;
@@ -203,14 +248,26 @@ export default function useAdaptiveHaptics() {
     const dominantAction = ACTIONS[dominantActionIdx] ?? { intensity: 1.0, frequency: 150, duration: 80 };
     const [slopeBucket, curvBucket] = dominantStateKey.split('_');
 
+    const { mode, preset, landmarks } = sessionConfigRef.current;
+    const isBandit = mode === 'bandit';
+
     interactionLogger.logInteraction({
       state:        { slope: slopeBucket ?? 'unknown', curvature: curvBucket ?? 'unknown' },
-      action:       { intensity: dominantAction.intensity, frequency: dominantAction.frequency, duration: dominantAction.duration },
+      action:       isBandit
+        ? { intensity: dominantAction.intensity, frequency: dominantAction.frequency, duration: dominantAction.duration }
+        : undefined,
       userGuess:    userGuess    ?? '',
       trueFunction: trueFunction ?? '',
       responseTime,
       confidence:   confidence   ?? 0,
       reward,
+      mode,
+      preset:       isBandit ? presetForArm(dominantActionIdx) : preset,
+      landmarks,
+      trueClass:    breakdown.trueClass,
+      guessClass:   breakdown.guessClass,
+      result:       breakdown.isExact ? 'correct' : breakdown.isSameSuperclass ? 'partial' : 'incorrect',
+      comment:      extras?.comment ?? '',
       timestamp: Date.now(),
     });
 

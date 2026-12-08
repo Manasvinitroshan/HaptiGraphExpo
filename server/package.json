@@ -1,0 +1,18 @@
+{
+  "name": "haptigraph-advisor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local proxy that asks Claude to recommend a HaptiGraph haptic preset. Holds the API key so it never ships in the app bundle.",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env index.js"
+  },
+  "engines": {
+    "node": ">=22.9"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.11.0",
+    "zod": "^4.6.7"
+  }
+}

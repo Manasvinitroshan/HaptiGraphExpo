@@ -1,582 +1,330 @@
-import { useEffect, useRef, useState } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+/**
+ * LearningScreen.js — learning mode (self-directed practice; NOT a study).
+ *
+ * Rewritten 2026-12-04 (previous version is in commit 128f03e):
+ * - Playback uses the shared encoder: pitch = height; vibration rhythm =
+ *   slope direction; strength = steepness (src/feedback/encoding.js).
+ * - Typed function guesses and the regex reward are replaced by structured
+ *   practice questions with immediate feedback (src/study/questions.js).
+ * - Adaptation: Manual (the user picks a preset), Bandit (one preset per
+ *   round, rewarded by that round's feature accuracy) or Claude (advisor).
+ *   The advisor is available here only; it is blocked during study sessions.
+ *
+ * The equation and graph ARE shown here on purpose: this is learning mode.
+ * Experimental mode (StudySessionScreen) never shows or speaks them.
+ */
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import AudioEngine from '../components/AudioEngine';
 import GraphVisualizer from '../components/GraphVisualizer';
-import HapticController from '../components/HapticController';
-import useAdaptiveHaptics from '../hooks/useAdaptiveHaptics';
+import LandmarkCueSettings from '../components/LandmarkCueSettings';
+import { Body, Button, COLORS, Choice, Heading, Panel } from '../components/ui';
+import { DEFAULT_PRESET, HAPTIC_PRESETS, PRESET_IDS } from '../constants/hapticPresets';
+import { encodeGraph } from '../feedback/encoding';
+import useCuePlayback from '../hooks/useCuePlayback';
+import interactionLogger from '../ml/interactionLogger';
+import { getLearningBandit } from '../ml/learningAdaptation';
+import { getAdvisorState, reportDecision, requestRecommendation, setAdaptationMode, setPreset } from '../ml/llmAdvisor';
+import { familyResult, generateQuestions, scoreResponses } from '../study/questions';
+import { FAMILY_LABELS, classifyFamily } from '../utils/functionFamily';
+import { getLandmarkCues } from '../utils/landmarkCues';
 import soundEngine from '../utils/soundEngine';
 
-const MAX_TRIALS = 3;
-
-const CONFIDENCE_OPTIONS = [
-  { label: 'Not sure', value: 0.2 },
-  { label: 'Maybe',    value: 0.5 },
-  { label: 'Certain',  value: 0.9 },
+const MODES = [
+  { id: 'manual', label: 'Manual' },
+  { id: 'bandit', label: 'Bandit' },
+  { id: 'claude', label: 'Claude' },
+];
+const CHANNELS = [
+  { id: 'fixed', label: 'Sound and vibration' },
+  { id: 'audio', label: 'Sound only' },
+];
+const CONFIDENCE = [
+  { id: '0.2', label: 'Not sure' },
+  { id: '0.5', label: 'Maybe' },
+  { id: '0.9', label: 'Certain' },
 ];
 
 export default function LearningScreen({ equation, graphData, onBack }) {
-  const haptics  = useAdaptiveHaptics();
   const audioRef = useRef(null);
   const [muted, setMuted] = useState(false);
+  useEffect(() => { soundEngine.setRef(audioRef.current); }, []);
 
-  useEffect(() => {
-    soundEngine.setRef(audioRef.current);
-  }, []);
+  const playback = useCuePlayback();
+  const [channel, setChannel] = useState('fixed');
+  const [mode, setModeState] = useState(() => {
+    const m = getAdvisorState().mode;
+    return MODES.some((x) => x.id === m) ? m : 'manual';
+  });
+  const [preset, setPresetState] = useState(() => getAdvisorState().preset ?? DEFAULT_PRESET);
 
-  // ── Per-attempt state ──────────────────────────────────────────────────────
-  const [guess,      setGuess]      = useState('');
+  // Per-round state.
+  const [round, setRound] = useState(1);
+  const [decision, setDecision] = useState(null);         // bandit decision for this round
+  const [played, setPlayed] = useState(false);
+  const [stage, setStage] = useState('explore');           // explore | questions | confidence | summary
+  const [qIndex, setQIndex] = useState(0);
+  const [responses, setResponses] = useState([]);
+  const [feedback, setFeedback] = useState(null);
   const [confidence, setConfidence] = useState(null);
-  const [submitted,  setSubmitted]  = useState(false);
+  const [comment, setComment] = useState('');
+  const [summary, setSummary] = useState(null);
+  const [advice, setAdvice] = useState(null);
+  const questionsStartRef = useRef(0);
+  const familyAnsweredAtRef = useRef(0);
 
-  // ── Trial history ──────────────────────────────────────────────────────────
-  // Each trial: { trialNum, guess, confidence, reward, breakdown }
-  const [trials, setTrials] = useState([]);
+  const questions = useMemo(
+    () => (graphData ? generateQuestions(graphData, { includeFamily: true, expression: equation }) : []),
+    [graphData, equation],
+  );
+  const trueFamily = useMemo(() => classifyFamily(equation), [equation]);
 
-  const trialNum    = trials.length + 1;          // 1-based, what trial we're on
-  const allDone     = trials.length === MAX_TRIALS;
+  const activePreset = mode === 'bandit' && decision ? decision.arm : preset;
 
-  const toggleMute = () => {
-    const next = !muted;
-    setMuted(next);
-    soundEngine.setMuted(next);
+  const toggleMute = () => { const next = !muted; setMuted(next); soundEngine.setMuted(next); };
+
+  const handleModeChange = (m) => {
+    setModeState(m);
+    setAdaptationMode(m);
+    setAdvice(null);
   };
 
-  const peaks         = graphData?.features?.peaks?.length ?? 0;
-  const valleys       = graphData?.features?.valleys?.length ?? 0;
-  const zeroCrossings = graphData?.features?.zeroCrossings?.length ?? 0;
+  const handlePresetChange = (p) => { setPresetState(p); setPreset(p); };
 
   const handlePlay = () => {
-    setGuess('');
+    let d = decision;
+    if (mode === 'bandit' && !d) {
+      d = getLearningBandit().selectArm();      // one decision per round
+      setDecision(d);
+    }
+    const p = mode === 'bandit' ? d.arm : preset;
+    const encoded = encodeGraph(graphData, { condition: channel, preset: p });
+    if (playback.play(encoded, { landmarks: getLandmarkCues() })) setPlayed(true);
+  };
+
+  const startQuestions = () => {
+    playback.stop();
+    setStage('questions');
+    setQIndex(0);
+    setResponses([]);
+    setFeedback(null);
+    questionsStartRef.current = Date.now();
+  };
+
+  const answer = (optionId) => {
+    const q = questions[qIndex];
+    const correct = q.correctOptionId === optionId;
+    if (q.id === 'family') familyAnsweredAtRef.current = Date.now();
+    setResponses((r) => [...r, { questionId: q.id, optionId }]);
+    const answerLabel = q.options.find((o) => o.id === q.correctOptionId).label;
+    setFeedback({ correct, answerLabel });
+    AccessibilityInfo.announceForAccessibility(correct ? 'Correct.' : `Not quite. The answer was ${answerLabel}.`);
+  };
+
+  const nextQuestion = () => {
+    setFeedback(null);
+    if (qIndex + 1 < questions.length) setQIndex(qIndex + 1);
+    else setStage('confidence');
+  };
+
+  const finishRound = () => {
+    const score = scoreResponses(questions, responses);
+    const familyResp = responses.find((r) => r.questionId === 'family');
+    const guessedFamily = familyResp?.optionId ?? 'other';
+    const result = familyResult(trueFamily, guessedFamily);
+    let banditUpdate = null;
+    if (mode === 'bandit' && decision) banditUpdate = getLearningBandit().update(decision.id, score.proportion);
+
+    interactionLogger.logInteraction({
+      userGuess: FAMILY_LABELS[guessedFamily] ?? guessedFamily,
+      trueFunction: equation,
+      trueClass: trueFamily,
+      guessClass: guessedFamily,
+      responseTime: Math.max(0, (familyAnsweredAtRef.current || Date.now()) - questionsStartRef.current),
+      confidence: Number(confidence ?? 0.5),
+      reward: score.proportion,
+      mode,
+      preset: activePreset,
+      landmarks: getLandmarkCues(),
+      result,
+      comment: comment.trim(),
+      timestamp: Date.now(),
+    });
+
+    setSummary({ ...score, result, banditUpdate });
+    setStage('summary');
+    if (mode === 'claude') fetchAdvice();
+  };
+
+  const nextRound = () => {
+    setRound((r) => r + 1);
+    setDecision(null);
+    setPlayed(false);
+    setStage('explore');
+    setSummary(null);
     setConfidence(null);
-    setSubmitted(false);
-    haptics.playAdaptiveHaptics(graphData);
+    setComment('');
+    setAdvice(null);
   };
 
-  const handleSubmit = () => {
-    if (!guess.trim() || confidence === null) return;
-
-    const result = haptics.submitUserFeedback(guess.trim(), confidence, equation);
-    const newTrial = {
-      trialNum,
-      guess:      guess.trim(),
-      confidence,
-      reward:     result?.reward     ?? haptics.lastReward     ?? 0,
-      breakdown:  result?.breakdown  ?? haptics.lastBreakdown  ?? {},
-    };
-
-    setTrials((prev) => [...prev, newTrial]);
-    setSubmitted(true);
+  const fetchAdvice = async () => {
+    setAdvice({ status: 'loading' });
+    try {
+      const rec = await requestRecommendation();
+      setAdvice({ status: 'ready', rec });
+      AccessibilityInfo.announceForAccessibility(`${rec.changed ? `Claude suggests switching to ${HAPTIC_PRESETS[rec.preset].label}.` : `Claude suggests keeping ${HAPTIC_PRESETS[rec.preset].label}.`} ${rec.reason}`);
+    } catch (err) {
+      setAdvice({ status: 'error', error: err.message });
+    }
   };
 
-  const handleTryAgain = () => {
-    setSubmitted(false);
-    setGuess('');
-    setConfidence(null);
+  const decideAdvice = (accepted) => {
+    if (advice?.status !== 'ready') return;
+    if (accepted && advice.rec.changed) handlePresetChange(advice.rec.preset);
+    reportDecision(advice.rec, accepted);
+    setAdvice(null);
   };
 
-  const rewardPercent = haptics.lastReward !== null
-    ? Math.round(haptics.lastReward * 100)
-    : null;
-
-  const showGuessPanel  = haptics.sessionReady && !submitted;
-  const showRewardPanel = submitted && haptics.lastBreakdown && !allDone;
-  const showSummary     = allDone;
+  const f = graphData?.features ?? { peaks: [], valleys: [], zeroCrossings: [], discontinuities: [] };
+  const q = questions[qIndex];
 
   return (
-    <ScrollView
-      style={styles.scroll}
-      contentContainerStyle={styles.container}
-      keyboardShouldPersistTaps="handled">
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
+      <View style={styles.hidden}><AudioEngine engineRef={audioRef} /></View>
 
-      <AudioEngine engineRef={audioRef} />
-
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.headerRow}>
-          <Pressable
-            onPress={onBack}
-            style={({ pressed }) => [styles.backBtn, pressed && styles.backBtnPressed]}
-            accessibilityRole="button"
-            accessibilityLabel="Back to home">
-            <Text style={styles.backText}>← Back</Text>
-          </Pressable>
-          <Pressable
-            onPress={toggleMute}
-            style={({ pressed }) => [styles.muteBtn, pressed && { opacity: 0.6 }]}
-            accessibilityRole="button"
-            accessibilityLabel={muted ? 'Unmute sound' : 'Mute sound'}>
-            <Text style={styles.muteBtnText}>{muted ? '🔇' : '🔊'}</Text>
-          </Pressable>
-        </View>
-        <Text style={styles.title}>Learning Session</Text>
-        <Text style={styles.subtitle}>{equation}</Text>
-
-        {/* Trial counter */}
-        {!allDone && (
-          <View style={styles.trialRow}>
-            {Array.from({ length: MAX_TRIALS }, (_, i) => (
-              <View
-                key={i}
-                style={[
-                  styles.trialPip,
-                  i < trials.length && styles.trialPipDone,
-                  i === trials.length && styles.trialPipActive,
-                ]}
-              />
-            ))}
-            <Text style={styles.trialLabel}>
-              Trial {Math.min(trialNum, MAX_TRIALS)} of {MAX_TRIALS}
-            </Text>
-          </View>
-        )}
+      <View style={styles.headerRow}>
+        <Button label="Back" tone="secondary" onPress={() => { playback.stop(); onBack(); }} />
+        <Button label={muted ? 'Unmute sound' : 'Mute sound'} tone="secondary" onPress={toggleMute} />
       </View>
+      <Heading>Learning mode</Heading>
+      <Text style={styles.equation} accessibilityLabel={`Function: ${equation}`}>{equation}</Text>
+      <Body muted>{`Round ${round}. ${f.peaks.length} peak(s), ${f.valleys.length} valley(s), ${f.zeroCrossings.length} axis crossing(s)${f.discontinuities.length ? `, ${f.discontinuities.length} break(s)` : ''}.`}</Body>
 
-      {/* Graph */}
-      <GraphVisualizer
-        data={graphData}
-        currentIndex={haptics.currentIndex}
-        showFeatures
-        showSlope={false} />
+      <GraphVisualizer data={graphData} currentIndex={playback.currentIndex} showFeatures showSlope={false} />
 
-      {/* Feature summary */}
-      {graphData && (
-        <View style={styles.statsRow}>
-          <StatBadge color="#ff4f4f" label="Peaks"          value={peaks} />
-          <StatBadge color="#4faaff" label="Valleys"        value={valleys} />
-          <StatBadge color="#4fff91" label="Zero crossings" value={zeroCrossings} />
-        </View>
-      )}
+      <Panel>
+        <Heading level={2}>Feedback</Heading>
+        <Choice label="Feedback channels" options={CHANNELS} value={channel} onChange={setChannel} />
+        <Choice label="How the vibration setting is chosen" options={MODES} value={mode} onChange={handleModeChange} />
+        {mode === 'manual' ? (
+          <Choice label="Vibration strength" options={PRESET_IDS.map((id) => ({ id, label: HAPTIC_PRESETS[id].label }))}
+            value={preset} onChange={handlePresetChange} />
+        ) : (
+          <Body muted>{mode === 'bandit'
+            ? (decision ? `This round uses ${HAPTIC_PRESETS[decision.arm].label}${decision.explored ? ' (exploring)' : ''}.` : 'The bandit picks a strength when you press Play.')
+            : `Current strength: ${HAPTIC_PRESETS[preset].label}. Claude may suggest a change after each round.`}</Body>
+        )}
+      </Panel>
 
-      {/* Haptic controls */}
-      {!allDone && (
-        <HapticController
-          graphData={graphData}
-          haptics={{ ...haptics, startHaptics: handlePlay }}
-        />
-      )}
+      <LandmarkCueSettings disabled={playback.isPlaying} />
 
-      {/* Guess panel */}
-      {showGuessPanel && (
-        <View style={styles.panel}>
-          <Text style={styles.panelTitle}>What function did you feel?</Text>
-          <Text style={styles.panelSubtitle}>
-            Type the equation — e.g. x^2, sin(x), x^3 + 2x
-          </Text>
+      {stage === 'explore' ? (
+        <Panel live>
+          <Text style={styles.status}>{`Playback: ${playback.statusLabel}`}</Text>
+          {!playback.isPlaying ? (
+            <Button label={played ? 'Play again' : 'Play'} onPress={handlePlay} />
+          ) : playback.isPaused ? (
+            <Button label="Resume" onPress={playback.resume} />
+          ) : (
+            <Button label="Pause" onPress={playback.pause} />
+          )}
+          <Button label="Stop sound and vibration" tone="danger" onPress={playback.stop} disabled={!playback.isPlaying} />
+          <Button label="Practice questions" tone="secondary" disabled={!played} onPress={startQuestions} />
+        </Panel>
+      ) : null}
 
+      {stage === 'questions' && q ? (
+        <Panel live>
+          <Text style={styles.status}>{`Question ${qIndex + 1} of ${questions.length}`}</Text>
+          <Heading level={2}>{q.prompt}</Heading>
+          {feedback ? (
+            <>
+              <Body>{feedback.correct ? 'Correct.' : `Not quite. The answer was: ${feedback.answerLabel}.`}</Body>
+              <Button label="Next" onPress={nextQuestion} />
+            </>
+          ) : q.options.map((o) => (
+            <Button key={o.id} label={o.label} tone="secondary" onPress={() => answer(o.id)} />
+          ))}
+        </Panel>
+      ) : null}
+
+      {stage === 'confidence' ? (
+        <Panel>
+          <Heading level={2}>How sure were you about the kind of function?</Heading>
+          <Choice label="Confidence" options={CONFIDENCE} value={confidence} onChange={setConfidence} />
           <TextInput
+            value={comment}
+            onChangeText={setComment}
+            placeholder="Optional: how did the sound and vibration feel?"
+            placeholderTextColor={COLORS.muted}
+            accessibilityLabel="Optional comment about how the sound and vibration felt"
+            multiline
             style={styles.input}
-            value={guess}
-            onChangeText={setGuess}
-            placeholder="e.g. x^2"
-            placeholderTextColor="#4a5068"
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="done"
-            accessibilityLabel="Enter your function guess"
           />
+          <Button label="Finish round" disabled={confidence === null} onPress={finishRound} />
+        </Panel>
+      ) : null}
 
-          <Text style={styles.confidenceLabel}>How confident are you?</Text>
-          <View style={styles.confidenceRow}>
-            {CONFIDENCE_OPTIONS.map((opt) => (
-              <Pressable
-                key={opt.label}
-                onPress={() => setConfidence(opt.value)}
-                style={({ pressed }) => [
-                  styles.confidenceBtn,
-                  confidence === opt.value && styles.confidenceBtnSelected,
-                  pressed && { opacity: 0.7 },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={opt.label}>
-                <Text style={[
-                  styles.confidenceBtnText,
-                  confidence === opt.value && styles.confidenceBtnTextSelected,
-                ]}>
-                  {opt.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
+      {stage === 'summary' && summary ? (
+        <Panel live>
+          <Heading level={2}>Round summary</Heading>
+          <Body>{`Feature questions: ${summary.correct} of ${summary.total} correct.`}</Body>
+          <Body>{`Kind of function: ${summary.result === 'correct' ? 'correct' : summary.result === 'partial' ? 'close' : 'not this time'} (it is ${FAMILY_LABELS[trueFamily]}).`}</Body>
+          {summary.banditUpdate ? <Body muted>{`The bandit recorded this round for ${HAPTIC_PRESETS[summary.banditUpdate.arm].label}. Results from a few rounds are not evidence that a setting is better.`}</Body> : null}
+          <Button label="New round with this function" onPress={nextRound} />
+        </Panel>
+      ) : null}
 
-          <Pressable
-            onPress={handleSubmit}
-            disabled={!guess.trim() || confidence === null}
-            style={({ pressed }) => [
-              styles.submitBtn,
-              (!guess.trim() || confidence === null) && styles.submitBtnDisabled,
-              pressed && styles.submitBtnPressed,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Submit your guess">
-            <Text style={[
-              styles.submitText,
-              (!guess.trim() || confidence === null) && styles.submitTextDisabled,
-            ]}>
-              Submit Guess
-            </Text>
-          </Pressable>
-        </View>
-      )}
-
-      {/* Per-trial reward panel (trials 1 & 2 only) */}
-      {showRewardPanel && (
-        <RewardPanel
-          trialNum={trials.length}
-          reward={rewardPercent}
-          breakdown={haptics.lastBreakdown}
-          trialsLeft={MAX_TRIALS - trials.length}
-          onTryAgain={handleTryAgain}
-        />
-      )}
-
-      {/* Final summary after all 3 trials */}
-      {showSummary && (
-        <TrialSummary
-          trials={trials}
-          equation={equation}
-          peaks={peaks}
-          valleys={valleys}
-          zeroCrossings={zeroCrossings}
-          onBack={onBack}
-        />
-      )}
-
+      {advice ? <AdvisorCard advice={advice} preset={preset} onDecision={decideAdvice} onRetry={fetchAdvice} /> : null}
     </ScrollView>
   );
 }
 
-// ─── RewardPanel ──────────────────────────────────────────────────────────────
-
-function RewardPanel({ trialNum, reward, breakdown, trialsLeft, onTryAgain }) {
-  const isCorrect  = breakdown.isExact;
-  const isPartial  = !isCorrect && breakdown.isSameSuperclass;
-  const scoreColor = isCorrect ? '#4fff91' : isPartial ? '#f0b429' : '#ff4f4f';
-
+function AdvisorCard({ advice, preset, onDecision, onRetry }) {
+  const currentLabel = HAPTIC_PRESETS[preset].label;
+  if (advice.status === 'loading') {
+    return (
+      <Panel live>
+        <ActivityIndicator color={COLORS.accent} />
+        <Body muted>Claude is reviewing your answers…</Body>
+      </Panel>
+    );
+  }
+  if (advice.status === 'error') {
+    return (
+      <Panel>
+        <Heading level={2}>No suggestion this time</Heading>
+        <Body muted>{advice.error}</Body>
+        <Body muted>{`Your setting stays ${currentLabel}.`}</Body>
+        <Button label="Try again" tone="secondary" onPress={onRetry} />
+      </Panel>
+    );
+  }
+  const { rec } = advice;
+  const nextLabel = HAPTIC_PRESETS[rec.preset].label;
   return (
-    <View style={styles.panel}>
-      <View style={styles.rewardHeader}>
-        <Text style={[styles.rewardScore, { color: scoreColor }]}>{reward}%</Text>
-        <Text style={styles.rewardTitle}>
-          {isCorrect ? 'Correct!' : isPartial ? 'Close!' : 'Not quite'}
-        </Text>
-        <Text style={styles.trialTag}>Trial {trialNum} of {trialNum + trialsLeft}</Text>
-      </View>
-
-      <View style={styles.breakdownRow}>
-        <View style={styles.breakdownItem}>
-          <Text style={styles.breakdownItemLabel}>Your guess</Text>
-          <Text style={[styles.breakdownItemValue, { color: isCorrect ? '#4fff91' : '#ff4f4f' }]}>
-            {breakdown.guessClass}
-          </Text>
-        </View>
-        <View style={styles.breakdownItem}>
-          <Text style={styles.breakdownItemLabel}>Actual</Text>
-          <Text style={[styles.breakdownItemValue, { color: '#9fa8c0' }]}>
-            {breakdown.trueClass}
-          </Text>
-        </View>
-      </View>
-
-      <View style={styles.breakdownDetails}>
-        <View style={styles.breakdownStat}>
-          <Text style={styles.breakdownStatLabel}>Correctness</Text>
-          <Text style={[styles.breakdownStatValue, { color: '#4fff91' }]}>
-            +{Math.round(breakdown.correctness * 100)}%
-          </Text>
-        </View>
-        {breakdown.timePenalty < 0 && (
-          <View style={styles.breakdownStat}>
-            <Text style={styles.breakdownStatLabel}>Slow response</Text>
-            <Text style={[styles.breakdownStatValue, { color: '#ff4f4f' }]}>
-              {Math.round(breakdown.timePenalty * 100)}%
-            </Text>
-          </View>
-        )}
-        {breakdown.confidenceBoost !== 0 && (
-          <View style={styles.breakdownStat}>
-            <Text style={styles.breakdownStatLabel}>
-              {breakdown.confidenceBoost > 0 ? 'Confidence bonus' : 'Overconfidence'}
-            </Text>
-            <Text style={[styles.breakdownStatValue, { color: breakdown.confidenceBoost > 0 ? '#4f9eff' : '#f0b429' }]}>
-              {breakdown.confidenceBoost > 0 ? '+' : ''}{Math.round(breakdown.confidenceBoost * 100)}%
-            </Text>
-          </View>
-        )}
-      </View>
-
-      <Pressable
-        onPress={onTryAgain}
-        style={({ pressed }) => [styles.playAgainBtn, pressed && { opacity: 0.7 }]}
-        accessibilityRole="button">
-        <Text style={styles.playAgainText}>
-          {trialsLeft > 0 ? `Try Again  (${trialsLeft} attempt${trialsLeft !== 1 ? 's' : ''} left)` : 'View Summary'}
-        </Text>
-      </Pressable>
-    </View>
+    <Panel>
+      <Heading level={2}>{rec.changed ? `Claude suggests ${nextLabel}` : `Claude suggests keeping ${currentLabel}`}</Heading>
+      <Body>{rec.reason}</Body>
+      {rec.changed ? (
+        <>
+          <Button label={`Switch to ${nextLabel}`} onPress={() => onDecision(true)} />
+          <Button label={`Keep ${currentLabel}`} tone="secondary" onPress={() => onDecision(false)} />
+        </>
+      ) : (
+        <Button label="OK" tone="secondary" onPress={() => onDecision(true)} />
+      )}
+    </Panel>
   );
 }
-
-// ─── TrialSummary ─────────────────────────────────────────────────────────────
-
-function TrialSummary({ trials, equation, peaks, valleys, zeroCrossings, onBack }) {
-  const scores  = trials.map((t) => Math.round(t.reward * 100));
-  const avg     = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
-  const best    = Math.max(...scores);
-  const trend   = scores[2] - scores[0];        // final minus first
-  const trendLabel = trend > 5 ? '↑ Improving' : trend < -5 ? '↓ Declining' : '→ Consistent';
-  const trendColor = trend > 5 ? '#4fff91'    : trend < -5 ? '#ff4f4f'    : '#f0b429';
-
-  const trueClass = trials[0]?.breakdown?.trueClass ?? '—';
-
-  const CONF_LABELS = { 0.2: 'Not sure', 0.5: 'Maybe', 0.9: 'Certain' };
-
-  return (
-    <View style={styles.summaryCard}>
-
-      {/* Title */}
-      <Text style={styles.summaryTitle}>3-Trial Summary</Text>
-      <Text style={styles.summaryEquation}>{equation}</Text>
-
-      {/* Score bars */}
-      <View style={styles.summaryBars}>
-        {trials.map((t, i) => {
-          const pct = scores[i];
-          const isCorrect = t.breakdown.isExact;
-          const isPartial = !isCorrect && t.breakdown.isSameSuperclass;
-          const barColor  = isCorrect ? '#4fff91' : isPartial ? '#f0b429' : '#ff4f4f';
-          return (
-            <View key={i} style={styles.barRow}>
-              <Text style={styles.barTrialLabel}>Trial {i + 1}</Text>
-              <View style={styles.barTrack}>
-                <View style={[styles.barFill, { width: `${pct}%`, backgroundColor: barColor }]} />
-              </View>
-              <Text style={[styles.barScore, { color: barColor }]}>{pct}%</Text>
-              <Text style={styles.barGuess} numberOfLines={1}>{t.guess}</Text>
-            </View>
-          );
-        })}
-      </View>
-
-      {/* Aggregate stats */}
-      <View style={styles.statsGrid}>
-        <View style={styles.statCell}>
-          <Text style={styles.statValue}>{avg}%</Text>
-          <Text style={styles.statKey}>Average</Text>
-        </View>
-        <View style={styles.statCell}>
-          <Text style={[styles.statValue, { color: '#4fff91' }]}>{best}%</Text>
-          <Text style={styles.statKey}>Best</Text>
-        </View>
-        <View style={styles.statCell}>
-          <Text style={[styles.statValue, { color: trendColor }]}>{trendLabel}</Text>
-          <Text style={styles.statKey}>Trend</Text>
-        </View>
-      </View>
-
-      {/* Per-trial breakdown */}
-      <View style={styles.detailTable}>
-        <View style={styles.detailHeader}>
-          <Text style={[styles.detailCell, styles.detailHead, { flex: 0.6 }]}>#</Text>
-          <Text style={[styles.detailCell, styles.detailHead, { flex: 2 }]}>Guess</Text>
-          <Text style={[styles.detailCell, styles.detailHead, { flex: 1.5 }]}>Confidence</Text>
-          <Text style={[styles.detailCell, styles.detailHead, { flex: 1 }]}>Score</Text>
-          <Text style={[styles.detailCell, styles.detailHead, { flex: 1.2 }]}>Correctness</Text>
-        </View>
-        {trials.map((t, i) => {
-          const isCorrect = t.breakdown.isExact;
-          const isPartial = !isCorrect && t.breakdown.isSameSuperclass;
-          const status    = isCorrect ? '✓ Exact' : isPartial ? '~ Close' : '✗ Wrong';
-          const statusCol = isCorrect ? '#4fff91' : isPartial ? '#f0b429' : '#ff4f4f';
-          return (
-            <View key={i} style={[styles.detailRow, i % 2 === 0 && styles.detailRowAlt]}>
-              <Text style={[styles.detailCell, { flex: 0.6, color: '#9fa8c0' }]}>{i + 1}</Text>
-              <Text style={[styles.detailCell, { flex: 2 }]} numberOfLines={1}>{t.guess}</Text>
-              <Text style={[styles.detailCell, { flex: 1.5, color: '#9fa8c0' }]}>
-                {CONF_LABELS[t.confidence] ?? '—'}
-              </Text>
-              <Text style={[styles.detailCell, { flex: 1, color: statusCol }]}>{scores[i]}%</Text>
-              <Text style={[styles.detailCell, { flex: 1.2, color: statusCol }]}>{status}</Text>
-            </View>
-          );
-        })}
-      </View>
-
-      {/* Graph features */}
-      <View style={styles.featureRow}>
-        <FeaturePill color="#ff4f4f" label={`${peaks} peak${peaks !== 1 ? 's' : ''}`} />
-        <FeaturePill color="#4faaff" label={`${valleys} valle${valleys !== 1 ? 'ys' : 'y'}`} />
-        <FeaturePill color="#4fff91" label={`${zeroCrossings} zero crossing${zeroCrossings !== 1 ? 's' : ''}`} />
-      </View>
-
-      {/* Revealed function class */}
-      <View style={styles.revealRow}>
-        <Text style={styles.revealLabel}>Function class</Text>
-        <Text style={styles.revealValue}>{trueClass}</Text>
-      </View>
-
-      <Pressable
-        onPress={onBack}
-        style={({ pressed }) => [styles.newFnBtn, pressed && { opacity: 0.7 }]}
-        accessibilityRole="button"
-        accessibilityLabel="Try a new function">
-        <Text style={styles.newFnText}>Try a New Function</Text>
-      </Pressable>
-    </View>
-  );
-}
-
-// ─── StatBadge ────────────────────────────────────────────────────────────────
-
-const StatBadge = ({ color, label, value }) => (
-  <View style={styles.badge}>
-    <View style={[styles.badgeDot, { backgroundColor: color }]} />
-    <Text style={styles.badgeValue}>{value}</Text>
-    <Text style={styles.badgeLabel}>{label}</Text>
-  </View>
-);
-
-const FeaturePill = ({ color, label }) => (
-  <View style={[styles.featurePill, { borderColor: color }]}>
-    <View style={[styles.featurePillDot, { backgroundColor: color }]} />
-    <Text style={[styles.featurePillText, { color }]}>{label}</Text>
-  </View>
-);
-
-// ─── Styles ───────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
-  scroll: { flex: 1, backgroundColor: '#0f1117' },
-  container: { padding: 20, paddingTop: 48, gap: 20 },
-
-  header: { gap: 4 },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  muteBtn: { padding: 8 },
-  muteBtnText: { fontSize: 20 },
-  backBtn: { alignSelf: 'flex-start', paddingVertical: 6, paddingRight: 12, marginBottom: 8 },
-  backBtnPressed: { opacity: 0.5 },
-  backText: { color: '#4f9eff', fontSize: 15, fontWeight: '600' },
-  title: { fontSize: 26, fontWeight: '800', color: '#e8eaf6' },
-  subtitle: { fontSize: 15, color: '#9fa8c0', fontFamily: 'Menlo' },
-
-  trialRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 },
-  trialPip: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#2e3248', borderWidth: 1, borderColor: '#3a4060' },
-  trialPipDone: { backgroundColor: '#4fff91', borderColor: '#4fff91' },
-  trialPipActive: { backgroundColor: '#4f9eff', borderColor: '#4f9eff' },
-  trialLabel: { fontSize: 12, color: '#9fa8c0', marginLeft: 4 },
-
-  statsRow: {
-    flexDirection: 'row', justifyContent: 'space-around',
-    backgroundColor: '#1a1d2e', borderRadius: 12, paddingVertical: 16,
-    borderWidth: 1, borderColor: '#2e3248',
-  },
-  badge: { alignItems: 'center', gap: 4 },
-  badgeDot: { width: 10, height: 10, borderRadius: 5 },
-  badgeValue: { fontSize: 22, fontWeight: '800', color: '#e8eaf6' },
-  badgeLabel: { fontSize: 11, color: '#7a8099' },
-
-  panel: {
-    backgroundColor: '#1a1d2e', borderRadius: 14,
-    borderWidth: 1, borderColor: '#2e3248', padding: 18, gap: 14,
-  },
-  panelTitle: { fontSize: 16, fontWeight: '700', color: '#e8eaf6' },
-  panelSubtitle: { fontSize: 12, color: '#9fa8c0', lineHeight: 18 },
-  input: {
-    backgroundColor: '#12151f', borderWidth: 1, borderColor: '#2e3248',
-    borderRadius: 10, paddingVertical: 12, paddingHorizontal: 14,
-    color: '#e8eaf6', fontSize: 16, fontFamily: 'Menlo',
-  },
-  confidenceLabel: { fontSize: 12, color: '#9fa8c0', fontWeight: '600' },
-  confidenceRow: { flexDirection: 'row', gap: 8 },
-  confidenceBtn: {
-    flex: 1, paddingVertical: 10, alignItems: 'center',
-    borderRadius: 10, borderWidth: 1.5, borderColor: '#2e3248',
-  },
-  confidenceBtnSelected: { borderColor: '#4f9eff', backgroundColor: '#4f9eff22' },
-  confidenceBtnText: { fontSize: 12, fontWeight: '600', color: '#9fa8c0' },
-  confidenceBtnTextSelected: { color: '#4f9eff' },
-  submitBtn: { backgroundColor: '#4fff91', borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
-  submitBtnDisabled: { backgroundColor: '#3a3f55' },
-  submitBtnPressed: { opacity: 0.8 },
-  submitText: { fontSize: 15, fontWeight: '700', color: '#0f1117' },
-  submitTextDisabled: { color: '#6a7088' },
-
-  rewardHeader: { alignItems: 'center', gap: 4 },
-  rewardScore: { fontSize: 48, fontWeight: '900' },
-  rewardTitle: { fontSize: 16, fontWeight: '700', color: '#e8eaf6' },
-  trialTag: { fontSize: 11, color: '#5a6080', marginTop: 2 },
-  breakdownRow: {
-    flexDirection: 'row', justifyContent: 'space-around',
-    backgroundColor: '#12151f', borderRadius: 10, paddingVertical: 12,
-  },
-  breakdownItem: { alignItems: 'center', gap: 4 },
-  breakdownItemLabel: { fontSize: 11, color: '#7a8099' },
-  breakdownItemValue: { fontSize: 14, fontWeight: '700' },
-  breakdownDetails: { gap: 6 },
-  breakdownStat: { flexDirection: 'row', justifyContent: 'space-between' },
-  breakdownStatLabel: { fontSize: 13, color: '#9fa8c0' },
-  breakdownStatValue: { fontSize: 13, fontWeight: '700' },
-  playAgainBtn: {
-    borderWidth: 1.5, borderColor: '#4f9eff',
-    borderRadius: 12, paddingVertical: 12, alignItems: 'center',
-  },
-  playAgainText: { fontSize: 14, fontWeight: '700', color: '#4f9eff' },
-
-  // ── Trial Summary ──────────────────────────────────────────────────────────
-  summaryCard: {
-    backgroundColor: '#1a1d2e', borderRadius: 16,
-    borderWidth: 1, borderColor: '#2e3248', padding: 20, gap: 18,
-  },
-  summaryTitle: { fontSize: 20, fontWeight: '800', color: '#e8eaf6' },
-  summaryEquation: { fontSize: 14, color: '#9fa8c0', fontFamily: 'Menlo', marginTop: -10 },
-
-  summaryBars: { gap: 10 },
-  barRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  barTrialLabel: { fontSize: 11, color: '#7a8099', width: 40 },
-  barTrack: { flex: 1, height: 10, backgroundColor: '#12151f', borderRadius: 5, overflow: 'hidden' },
-  barFill:  { height: '100%', borderRadius: 5 },
-  barScore: { fontSize: 12, fontWeight: '700', width: 36, textAlign: 'right' },
-  barGuess: { fontSize: 11, color: '#5a6080', width: 60, fontFamily: 'Menlo' },
-
-  statsGrid: {
-    flexDirection: 'row', justifyContent: 'space-around',
-    backgroundColor: '#12151f', borderRadius: 12, paddingVertical: 14,
-  },
-  statCell:  { alignItems: 'center', gap: 4 },
-  statValue: { fontSize: 18, fontWeight: '800', color: '#e8eaf6' },
-  statKey:   { fontSize: 10, color: '#7a8099', textTransform: 'uppercase', letterSpacing: 0.6 },
-
-  detailTable: { gap: 0, borderRadius: 10, overflow: 'hidden', borderWidth: 1, borderColor: '#2e3248' },
-  detailHeader: { flexDirection: 'row', backgroundColor: '#12151f', paddingVertical: 8, paddingHorizontal: 10 },
-  detailRow:    { flexDirection: 'row', paddingVertical: 9, paddingHorizontal: 10 },
-  detailRowAlt: { backgroundColor: '#161926' },
-  detailHead:   { fontSize: 10, fontWeight: '700', color: '#5a6080', textTransform: 'uppercase', letterSpacing: 0.4 },
-  detailCell:   { fontSize: 12, color: '#e8eaf6' },
-
-  featureRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-  featurePill: {
-    flexDirection: 'row', alignItems: 'center', gap: 5,
-    borderWidth: 1, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 5,
-  },
-  featurePillDot:  { width: 6, height: 6, borderRadius: 3 },
-  featurePillText: { fontSize: 12, fontWeight: '600' },
-
-  revealRow: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    backgroundColor: '#12151f', borderRadius: 10, paddingVertical: 12, paddingHorizontal: 14,
-  },
-  revealLabel: { fontSize: 12, color: '#7a8099' },
-  revealValue: { fontSize: 14, fontWeight: '700', color: '#4f9eff', textTransform: 'capitalize' },
-
-  newFnBtn: {
-    backgroundColor: '#4f9eff', borderRadius: 12,
-    paddingVertical: 14, alignItems: 'center',
-  },
-  newFnText: { fontSize: 15, fontWeight: '700', color: '#fff' },
+  scroll: { flex: 1, backgroundColor: COLORS.bg },
+  container: { padding: 20, gap: 16 },
+  hidden: { width: 0, height: 0, overflow: 'hidden' },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  equation: { color: COLORS.text, fontSize: 18, fontFamily: 'Menlo' },
+  status: { color: COLORS.muted, fontSize: 15 },
+  input: { minHeight: 80, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border, color: COLORS.text, fontSize: 16, padding: 12, backgroundColor: COLORS.bg, textAlignVertical: 'top' },
 });

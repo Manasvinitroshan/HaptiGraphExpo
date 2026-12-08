@@ -1,0 +1,27 @@
+{
+  "participant_id": "P-demo",
+  "current_preset": "normal",
+  "allowed_presets": ["light", "normal", "heavy"],
+  "sessions": [
+    {
+      "graph": "x^2", "graph_class": "quadratic",
+      "guess": "x^2", "guess_class": "quadratic",
+      "result": "correct", "confidence": 0.9, "response_ms": 6200,
+      "mode": "claude", "preset": "normal"
+    },
+    {
+      "graph": "x^3 - 3x", "graph_class": "cubic",
+      "guess": "x^2", "guess_class": "quadratic",
+      "result": "partial", "confidence": 0.5, "response_ms": 18400,
+      "mode": "claude", "preset": "normal",
+      "comment": "The taps in the middle all feel about the same, hard to tell where it bends"
+    },
+    {
+      "graph": "x^3", "graph_class": "cubic",
+      "guess": "x^2", "guess_class": "quadratic",
+      "result": "partial", "confidence": 0.2, "response_ms": 21000,
+      "mode": "claude", "preset": "normal",
+      "comment": "Vibration is really faint, I can barely feel the flat parts"
+    }
+  ]
+}

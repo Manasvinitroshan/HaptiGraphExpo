@@ -6,14 +6,26 @@
  *
  * Grammar (operator precedence, low → high):
  *   expression := term     (('+' | '-') term)*
- *   term       := factor   (('*' | '/') factor)*
- *   factor     := unary    ('^' factor)?          ← right-associative
- *   unary      := '-' unary | primary
+ *   term       := unary    (('*' | '/') unary)*
+ *   unary      := '-' unary | power
+ *   power      := primary  ('^' unary)?           ← right-associative
  *   primary    := NUMBER | IDENT | FUNC '(' expression ')' | '(' expression ')'
  *
+ *   Unary minus binds more loosely than '^', as in standard notation:
+ *   -x^2 = -(x^2) and 2^-x = 2^(-x). (Before 2026-12-04, -x^2 parsed as (-x)^2.)
+ *
  * Exports:
- *   parseEquation(equation)         → [{ x, y }]
- *   parseEquationAdvanced(equation) → { points, slope, curvature, features }
+ *   parseEquation(equation)                   → [{ x, y }]
+ *   parseEquationAdvanced(equation, options?) → { points, slope, secondDerivative,
+ *                                                 curvature (alias), features, view, segments }
+ *   parseExpression(equation)                 → AST (for classification)
+ *   compileExpression(equation)               → evaluator or null
+ *
+ * Correctness notes (2026-12-04, research/codebase-audit.md A3, A4, A7):
+ *   - Features are found per continuous segment; asymptotes and jumps split
+ *     segments, so they cannot create false peaks, valleys or zero crossings.
+ *   - Zeros that fall exactly on a sample are detected.
+ *   - "curvature" is the second derivative f''(x), not geometric curvature.
  */
 
 // ─── Tokenizer ────────────────────────────────────────────────────────────────
@@ -114,30 +126,30 @@ function parse(tokens) {
     return node;
   }
 
-  // term := factor (('*' | '/') factor)*
+  // term := unary (('*' | '/') unary)*
   function term() {
-    let node = factor();
+    let node = unary();
     while (match(T.STAR, T.SLASH)) {
       const op = eat().type;
-      node = { type: 'BinaryOp', op, left: node, right: factor() };
+      node = { type: 'BinaryOp', op, left: node, right: unary() };
     }
     return node;
   }
 
-  // factor := unary ('^' factor)?   — right-assoc: recurse into factor, not unary
-  function factor() {
-    const base = unary();
-    if (match(T.CARET)) {
-      eat();
-      return { type: 'BinaryOp', op: T.CARET, left: base, right: factor() };
-    }
-    return base;
-  }
-
-  // unary := '-' unary | primary
+  // unary := '-' unary | power   (unary minus binds looser than '^')
   function unary() {
     if (match(T.MINUS)) { eat(); return { type: 'UnaryMinus', operand: unary() }; }
-    return primary();
+    return power();
+  }
+
+  // power := primary ('^' unary)?   — right-associative; exponent may be negated
+  function power() {
+    const base = primary();
+    if (match(T.CARET)) {
+      eat();
+      return { type: 'BinaryOp', op: T.CARET, left: base, right: unary() };
+    }
+    return base;
   }
 
   // primary := NUMBER | IDENT '(' expr ')' | IDENT | '(' expr ')'
@@ -296,88 +308,44 @@ function derivative2(fn, x, h = 1e-4) {
 /** Returns true if the value is a usable finite number. */
 const isValid = (v) => typeof v === 'number' && isFinite(v) && !isNaN(v);
 
-// ─── Normalization ────────────────────────────────────────────────────────────
+// ─── AST access (used by the function-family classifier) ─────────────────────
 
 /**
- * Maps an array of numbers linearly into [-1, 1].
- * Returns the original array unchanged if all values are identical.
- *
- * @param {number[]} values
- * @returns {number[]}
+ * Parses an equation into its AST. Throws on syntax errors.
+ * @param {string} equation
+ * @returns {object}
  */
-function normalizeRange(values) {
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const range = max - min;
-  if (range === 0) return values.map(() => 0);
-  return values.map((v) => parseFloat((2 * (v - min) / range - 1).toFixed(6)));
-}
-
-// ─── Feature Detection ────────────────────────────────────────────────────────
-
-/**
- * Detects peaks, valleys, and zero-crossings from sampled points.
- *
- * A peak   is a point where y[i-1] < y[i] > y[i+1].
- * A valley is a point where y[i-1] > y[i] < y[i+1].
- * A zero-crossing is where consecutive y values straddle zero (sign change).
- *
- * @param {{ x: number, y: number }[]} pts  Sorted, validated sample points
- * @returns {{ peaks, valleys, zeroCrossings }}
- */
-function detectFeatures(pts) {
-  const peaks         = [];
-  const valleys       = [];
-  const zeroCrossings = [];
-
-  for (let i = 1; i < pts.length - 1; i++) {
-    const prev = pts[i - 1].y;
-    const curr = pts[i].y;
-    const next = pts[i + 1].y;
-
-    if (curr > prev && curr > next) {
-      peaks.push({ x: pts[i].x, y: curr });
-    } else if (curr < prev && curr < next) {
-      valleys.push({ x: pts[i].x, y: curr });
-    }
-
-    // Zero-crossing: sign change between consecutive points
-    if (i < pts.length - 1) {
-      const a = pts[i].y;
-      const b = pts[i + 1].y;
-      if (isValid(a) && isValid(b) && a * b < 0) {
-        // Linear interpolation for a more precise crossing estimate
-        const xCross = pts[i].x - a * (pts[i + 1].x - pts[i].x) / (b - a);
-        zeroCrossings.push({ x: parseFloat(xCross.toFixed(4)) });
-      }
-    }
-  }
-
-  return { peaks, valleys, zeroCrossings };
-}
-
-// ─── Sampling Helpers ─────────────────────────────────────────────────────────
-
-const X_MIN   = -10;
-const X_MAX   =  10;
-const STEPS   =  200;
-const Y_CLAMP =  1e6;
-
-/**
- * Generates evenly-spaced x values over [X_MIN, X_MAX].
- * @returns {number[]}
- */
-function xRange() {
-  const step = (X_MAX - X_MIN) / STEPS;
-  return Array.from({ length: STEPS + 1 }, (_, i) => X_MIN + i * step);
+export function parseExpression(equation) {
+  return parse(tokenize(String(equation ?? '').trim()));
 }
 
 /**
- * Safely calls fn(x), returning NaN on any error or out-of-range result.
- * @param {(x: number) => number} fn
- * @param {number} x
- * @returns {number}
+ * Compiles an equation into an evaluator, or null if it does not parse.
+ * @param {string} equation
+ * @returns {((x: number) => number) | null}
  */
+export function compileExpression(equation) {
+  return compile(String(equation ?? '').trim());
+}
+
+// ─── Sampling and continuity ──────────────────────────────────────────────────
+
+export const DEFAULT_DOMAIN = { xMin: -10, xMax: 10, steps: 200 };
+const Y_CLAMP = 1e6;
+
+/**
+ * Bisection steps used to decide whether the function is continuous between two
+ * neighbouring samples. 50 halvings shrink a 0.1-wide interval below double
+ * precision for |x| > ~0.01, so a continuous function's change collapses.
+ */
+const BISECT_STEPS = 50;
+
+function xRange(xMin, xMax, steps) {
+  const step = (xMax - xMin) / steps;
+  return Array.from({ length: steps + 1 }, (_, i) => xMin + i * step);
+}
+
+/** Safely calls fn(x); NaN on error, non-finite, or |y| above the clamp. */
 function safeEval(fn, x) {
   try {
     const y = fn(x);
@@ -388,89 +356,306 @@ function safeEval(fn, x) {
   }
 }
 
+/** Like safeEval but without the clamp: poles must be allowed to grow. */
+function rawEval(fn, x) {
+  try {
+    const y = fn(x);
+    return isValid(y) ? y : NaN;
+  } catch {
+    return NaN;
+  }
+}
+
+/**
+ * Decides whether fn is continuous on [a, b] given valid endpoint values.
+ *
+ * Method: repeatedly halve the interval, keeping the half with the larger
+ * change in y. For a continuous function that change shrinks with the
+ * interval; across a pole or a jump it does not. This prevents the old
+ * behaviour of comparing samples on either side of an asymptote, which
+ * produced false peaks, valleys and zero crossings (audit A7).
+ *
+ * @returns {{ continuous: true } | { continuous: false, x: number, kind: 'pole'|'jump'|'undefined' }}
+ */
+function checkContinuity(fn, a, ya, b, yb, scale) {
+  if (ya === yb) return { continuous: true };
+  let lo = a, hi = b, ylo = ya, yhi = yb;
+  for (let i = 0; i < BISECT_STEPS; i++) {
+    const m  = (lo + hi) / 2;
+    const ym = rawEval(fn, m);
+    if (Number.isNaN(ym)) return { continuous: false, x: round4(m), kind: 'undefined' };
+    if (Math.abs(ym - ylo) >= Math.abs(yhi - ym)) { hi = m; yhi = ym; }
+    else { lo = m; ylo = ym; }
+  }
+  // Continuous if the change collapsed in absolute terms or relative to the
+  // original change (the relative test admits infinite-slope points such as
+  // sqrt(x) or cbrt(x) at 0, where |Δy| shrinks like a power of the width).
+  const residual = Math.abs(yhi - ylo);
+  if (residual <= Math.max(1e-6 * scale, 1e-9) || residual <= 1e-3 * Math.abs(yb - ya)) {
+    return { continuous: true };
+  }
+  const endpointMag = Math.max(Math.abs(ya), Math.abs(yb), 1);
+  const kind = Math.max(Math.abs(ylo), Math.abs(yhi)) > 100 * endpointMag ? 'pole' : 'jump';
+  return { continuous: false, x: round4((lo + hi) / 2), kind };
+}
+
+const round4 = (v) => parseFloat(v.toFixed(4));
+const round6 = (v) => parseFloat(v.toFixed(6));
+
+/**
+ * Classifies an undefined stretch between two valid samples: 'pole' if the
+ * function blows up when approached from either side, otherwise 'undefined'.
+ */
+function classifyGap(fn, left, right) {
+  const x = round4((left.x + right.x) / 2);
+  const ref = 100 * Math.max(Math.abs(left.y), Math.abs(right.y), 1);
+  const h = (right.x - left.x) / 2;
+  for (let k = 1; k <= 12; k++) {
+    const d = h * Math.pow(10, -k / 2);
+    const a = rawEval(fn, x - d);
+    const b = rawEval(fn, x + d);
+    if (Math.abs(a) > ref || Math.abs(b) > ref) return { x, kind: 'pole' };
+  }
+  return { x, kind: 'undefined' };
+}
+
+function percentile(sorted, p) {
+  if (sorted.length === 0) return NaN;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.round(p * (sorted.length - 1))));
+  return sorted[idx];
+}
+
+// ─── Feature detection (per continuous segment) ──────────────────────────────
+
+/**
+ * Local extrema inside one continuous segment. Runs of equal values (plateaus)
+ * are treated as one candidate. Segment endpoints are never extrema, because
+ * the function's behaviour beyond them is not displayed or is undefined.
+ * The x position is refined by parabolic interpolation through 3 samples.
+ */
+function findExtrema(pts, start, end, eps) {
+  const peaks = [];
+  const valleys = [];
+  let i = start + 1;
+  while (i < end) {
+    let j = i;
+    while (j + 1 < end && Math.abs(pts[j + 1].y - pts[i].y) <= eps) j++;
+    const left  = pts[i - 1].y;
+    const right = pts[j + 1].y;
+    const here  = pts[i].y;
+    const isPeak   = here - left > eps && here - right > eps;
+    const isValley = left - here > eps && right - here > eps;
+    if (isPeak || isValley) {
+      const mid = Math.floor((i + j) / 2);
+      let x = pts[mid].x;
+      let y = pts[mid].y;
+      if (i === j) {
+        const y0 = pts[i - 1].y, y1 = pts[i].y, y2 = pts[i + 1].y;
+        const denom = y0 - 2 * y1 + y2;
+        if (denom !== 0) {
+          const h = pts[i + 1].x - pts[i].x;
+          const offset = (h * (y0 - y2)) / (2 * denom);
+          if (Math.abs(offset) <= h) {
+            x = pts[i].x + offset;
+            y = y1 - ((y0 - y2) * (y0 - y2)) / (8 * denom);
+          }
+        }
+      }
+      (isPeak ? peaks : valleys).push({ x: round4(x), y: round6(y), index: mid });
+    }
+    i = j + 1;
+  }
+  return { peaks, valleys };
+}
+
+/** Refines a sign change of fn inside [a, b] by bisection. */
+function refineRoot(fn, a, b) {
+  let lo = a, hi = b;
+  let flo = rawEval(fn, lo);
+  for (let k = 0; k < 40; k++) {
+    const m = (lo + hi) / 2;
+    const fm = rawEval(fn, m);
+    if (Number.isNaN(fm) || fm === 0) return m;
+    if (Math.sign(fm) === Math.sign(flo)) { lo = m; flo = fm; } else { hi = m; }
+  }
+  return (lo + hi) / 2;
+}
+
+/**
+ * x-intercepts inside one continuous segment.
+ * - A sample whose value is zero (within eps) is a zero. The old detector
+ *   missed these because it required y[i] * y[i+1] < 0 (audit A7).
+ * - kind 'crossing' = sign change; 'touch' = the curve touches the axis
+ *   without changing sign (e.g. x^2 at 0).
+ * - Long runs of zeros (the function lies on the axis) are not reported.
+ */
+function findZeros(fn, pts, start, end, eps) {
+  const zeros = [];
+  let i = start;
+  while (i <= end) {
+    if (Math.abs(pts[i].y) <= eps) {
+      let j = i;
+      while (j + 1 <= end && Math.abs(pts[j + 1].y) <= eps) j++;
+      if (j - i <= 1) {
+        const before = i > start ? Math.sign(pts[i - 1].y) : 0;
+        const after  = j < end ? Math.sign(pts[j + 1].y) : 0;
+        const kind = before !== 0 && after !== 0 && before !== after ? 'crossing' : 'touch';
+        const mid = Math.floor((i + j) / 2);
+        zeros.push({ x: round4(pts[mid].x), kind, index: mid });
+      }
+      i = j + 1;
+      continue;
+    }
+    if (i + 1 <= end && Math.abs(pts[i + 1].y) > eps && pts[i].y * pts[i + 1].y < 0) {
+      const x = refineRoot(fn, pts[i].x, pts[i + 1].x);
+      const index = Math.abs(x - pts[i].x) <= Math.abs(pts[i + 1].x - x) ? i : i + 1;
+      zeros.push({ x: round4(x), kind: 'crossing', index });
+    }
+    i++;
+  }
+  return zeros;
+}
+
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 /**
- * Simple parser — returns raw (x, y) sample points.
+ * Simple parser: raw (x, y) sample points over the default domain.
  *
  * @param {string} equation  e.g. "sin(x) + x^2"
  * @returns {{ x: number, y: number }[]}
  */
 export function parseEquation(equation) {
   if (!equation || typeof equation !== 'string') return [];
-
   const fn = compile(equation.trim());
   if (!fn) return [];
-
-  return xRange().reduce((acc, x) => {
+  const { xMin, xMax, steps } = DEFAULT_DOMAIN;
+  return xRange(xMin, xMax, steps).reduce((acc, x) => {
     const y = safeEval(fn, x);
-    if (!isNaN(y)) {
-      acc.push({ x: parseFloat(x.toFixed(4)), y: parseFloat(y.toFixed(4)) });
-    }
+    if (!isNaN(y)) acc.push({ x: round4(x), y: round4(y) });
     return acc;
   }, []);
 }
 
 /**
- * Research-grade parser — returns sampled points plus slope, curvature,
- * feature annotations, and min-max normalised y values.
+ * Samples a function and annotates it for nonvisual rendering.
  *
- * Output structure:
+ * Output:
  * {
- *   points:    [{ x, y, normalizedY }],     ← raw + normalised y
- *   slope:     [{ x, dy }],                 ← first derivative  f'(x)
- *   curvature: [{ x, d2y }],                ← second derivative f''(x)
+ *   points: [{ x, y, normalizedY, heightFraction, outOfView, segment }],
+ *   slope:  [{ x, dy, screenSlope, angleDeg }]   aligned 1:1 with points
+ *   secondDerivative: [{ x, d2y }]                aligned 1:1 with points
+ *   curvature: same array as secondDerivative. NOTE: this is f''(x), not
+ *              geometric curvature; the name is kept for backward compatibility.
  *   features: {
- *     peaks:         [{ x, y }],            ← local maxima
- *     valleys:       [{ x, y }],            ← local minima
- *     zeroCrossings: [{ x }],               ← sign changes (interpolated)
+ *     peaks:   [{ x, y, index }]       local maxima (index into points)
+ *     valleys: [{ x, y, index }]       local minima
+ *     zeroCrossings: [{ x, kind, index }]   x-intercepts; kind 'crossing' | 'touch'
+ *     discontinuities: [{ x, kind }]   'pole' | 'jump' | 'undefined' between displayed segments
  *   },
+ *   view: { xMin, xMax, yMin, yMax, clipped },   display window used for pitch and steepness
+ *   segments: number of continuous pieces
  * }
  *
- * Returns null on invalid equation.
+ * Returns null on an invalid or entirely undefined equation.
  *
- * @param {string} equation  e.g. "sin(x) + x^2"
- * @returns {object | null}
+ * @param {string} equation
+ * @param {{ xMin?: number, xMax?: number, steps?: number, yMin?: number, yMax?: number }} [options]
  */
-export function parseEquationAdvanced(equation) {
+export function parseEquationAdvanced(equation, options = {}) {
   if (!equation || typeof equation !== 'string') return null;
-
-  // ── 1. Compile once ───────────────────────────────────────────────────────
   const fn = compile(equation.trim());
   if (!fn) return null;
 
-  // ── 2. Sample y, f'(x), f''(x) over the x range ──────────────────────────
-  const rawPoints   = [];   // { x, y }
-  const rawSlope    = [];   // { x, dy }
-  const rawCurve    = [];   // { x, d2y }
+  const xMin  = options.xMin  ?? DEFAULT_DOMAIN.xMin;
+  const xMax  = options.xMax  ?? DEFAULT_DOMAIN.xMax;
+  const steps = options.steps ?? DEFAULT_DOMAIN.steps;
 
-  for (const x of xRange()) {
-    const y   = safeEval(fn, x);
-    if (isNaN(y)) continue;
+  // 1. Sample.
+  const raw = xRange(xMin, xMax, steps).map((x) => ({ x, y: safeEval(fn, x) }));
+  const finiteYs = raw.filter((p) => !Number.isNaN(p.y)).map((p) => p.y);
+  if (finiteYs.length === 0) return null;
 
-    // Numerical derivatives via central differences (compiled AST reused)
-    const dy  = safeEval((v) => derivative1(fn, v), x);
-    const d2y = safeEval((v) => derivative2(fn, v), x);
+  const sortedYs = [...finiteYs].sort((a, b) => a - b);
+  const scale = Math.max(sortedYs[sortedYs.length - 1] - sortedYs[0], 1e-12);
 
-    const xR = parseFloat(x.toFixed(4));
-    rawPoints.push({ x: xR, y: parseFloat(y.toFixed(6)) });
-    if (!isNaN(dy))  rawSlope.push({ x: xR, dy:  parseFloat(dy.toFixed(6)) });
-    if (!isNaN(d2y)) rawCurve.push({ x: xR, d2y: parseFloat(d2y.toFixed(6)) });
+  // 2. Split into continuous segments.
+  const points = [];
+  const discontinuities = [];
+  let segment = 0;
+  let prev = null;          // previous valid raw sample
+  let sawGap = false;
+  for (const p of raw) {
+    if (Number.isNaN(p.y)) { if (prev) sawGap = true; continue; }
+    if (prev) {
+      if (sawGap) {
+        segment++;
+        discontinuities.push(classifyGap(fn, prev, p));
+      } else {
+        const c = checkContinuity(fn, prev.x, prev.y, p.x, p.y, scale);
+        if (!c.continuous) {
+          segment++;
+          discontinuities.push({ x: c.x, kind: c.kind });
+        }
+      }
+    }
+    points.push({ x: round4(p.x), y: round6(p.y), segment });
+    prev = p;
+    sawGap = false;
   }
 
-  if (rawPoints.length === 0) return null;
+  // 3. Display window. With poles the extreme values would flatten everything
+  //    else, so a robust 5th–95th percentile window is used instead.
+  const hasPole = discontinuities.some((d) => d.kind === 'pole');
+  let yMin = options.yMin ?? (hasPole ? percentile(sortedYs, 0.05) : sortedYs[0]);
+  let yMax = options.yMax ?? (hasPole ? percentile(sortedYs, 0.95) : sortedYs[sortedYs.length - 1]);
+  if (!(yMax > yMin)) { yMin -= 1; yMax += 1; }
+  const ySpan = yMax - yMin;
+  const xSpan = xMax - xMin;
+  const clipped = finiteYs.some((y) => y < yMin || y > yMax);
 
-  // ── 3. Normalise y values to [-1, 1] ─────────────────────────────────────
-  const normalizedYs = normalizeRange(rawPoints.map((p) => p.y));
-  const points = rawPoints.map((p, i) => ({ ...p, normalizedY: normalizedYs[i] }));
+  for (const p of points) {
+    const frac = (p.y - yMin) / ySpan;
+    p.heightFraction = round6(Math.min(1, Math.max(0, frac)));
+    p.normalizedY    = round6(2 * p.heightFraction - 1);
+    p.outOfView      = frac < 0 || frac > 1;
+  }
 
-  // ── 4. Detect graph features ──────────────────────────────────────────────
-  const features = detectFeatures(rawPoints);
+  // 4. Derivatives, aligned with points. screenSlope is the slope as drawn in
+  //    the display window (dy/dx scaled by xSpan/ySpan): the basis for the
+  //    range-normalised steepness classes (audit A4).
+  const slope = points.map((p) => {
+    const dyRaw = safeEval((v) => derivative1(fn, v), p.x);
+    const dy = Number.isNaN(dyRaw) ? null : round6(dyRaw);
+    const screenSlope = dy === null ? null : round6(dy * (xSpan / ySpan));
+    const angleDeg = screenSlope === null ? null : round4((Math.atan(screenSlope) * 180) / Math.PI);
+    return { x: p.x, dy, screenSlope, angleDeg };
+  });
+  const secondDerivative = points.map((p) => {
+    const d2 = safeEval((v) => derivative2(fn, v), p.x);
+    return { x: p.x, d2y: Number.isNaN(d2) ? null : round6(d2) };
+  });
+
+  // 5. Features, computed within each continuous segment only.
+  const eps = 1e-9 * Math.max(1, scale);
+  const peaks = [], valleys = [], zeroCrossings = [];
+  let s = 0;
+  while (s < points.length) {
+    let e = s;
+    while (e + 1 < points.length && points[e + 1].segment === points[s].segment) e++;
+    const ext = findExtrema(points, s, e, eps);
+    peaks.push(...ext.peaks);
+    valleys.push(...ext.valleys);
+    zeroCrossings.push(...findZeros(fn, points, s, e, eps));
+    s = e + 1;
+  }
 
   return {
     points,
-    slope:     rawSlope,
-    curvature: rawCurve,
-    features,
+    slope,
+    secondDerivative,
+    curvature: secondDerivative,
+    features: { peaks, valleys, zeroCrossings, discontinuities },
+    view: { xMin, xMax, yMin: round6(yMin), yMax: round6(yMax), clipped },
+    segments: segment + 1,
   };
 }

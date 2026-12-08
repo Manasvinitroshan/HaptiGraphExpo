@@ -42,3 +42,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Claude advisor server: API key and participant logs stay local
+.env
+server/logs/
