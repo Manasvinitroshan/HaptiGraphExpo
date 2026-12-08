@@ -6,6 +6,33 @@ Built with Expo (SDK 58) and React Native. It runs in **Expo Go**, so you don't 
 
 ---
 
+## Research summary
+
+HaptiGraph is a research prototype for nonvisual graph comprehension. It asks whether blind and low-vision users can understand the shape of a mathematical function from sound and vibration on an ordinary phone, and whether vibration, or vibration that adapts to the user, helps beyond sound alone. It compares three conditions:
+
+| Condition | Sound | Vibration |
+|-----------|-------|-----------|
+| Sound only | yes | off |
+| Fixed | yes | slope and landmark vibration at one fixed strength |
+| Adaptive | yes | as Fixed, but a bandit picks the vibration strength for each trial |
+
+### Design choices
+
+- **Pitch shows height.** Higher on the curve means higher pitch, from 220 to 880 Hz (two octaves) on a log scale, because pitch is heard roughly logarithmically.
+- **Vibration rhythm shows direction.** Rising is one pulse and falling is two. Slope size alone doesn't tell you whether the curve is going up or down, and rhythm is the vibration property people tell apart most reliably on phones.
+- **Vibration strength shows steepness.** There are only two levels, moderate and steep, plus a light tick on flat stretches, because fewer levels are easier to tell apart. Steepness is the angle of the curve as displayed, so the levels match what the graph looks like rather than raw slope values.
+- **Landmarks get their own cues.** Peaks, valleys and zero crossings each get a distinct cue, played once. Users can change them, and every trial logs which cues were used rather than assuming custom cues help.
+- **No concavity cue (yet).** The second derivative is left out of the pilot to keep the number of things to learn small. It can be added later as a separate factor.
+- **One encoder for all conditions.** The three conditions differ only in the vibration channel, so a comparison tests that one variable. Strength presets (Light, Normal, Heavy) change only how strong the vibration feels, never the sound, timing or rhythm.
+- **Adaptation per trial, not per point.** The bandit chooses one preset per trial and is rewarded once, with that trial's question accuracy. It logs the probability of each choice so policies can be evaluated offline. With pilot-sized samples, the adaptive condition is exploratory, and no personalization benefit is claimed.
+- **Structured questions instead of typed equations.** Participants answer questions about direction at each end, the number of peaks, valleys and zeros, where the highest point is, and which end is higher. In study sessions they also rebuild the curve by hand. Typing an equation would test typing skill, not understanding.
+- **Clean study sessions.** The function is never shown or spoken, each function is used once, test trials give no feedback, and condition order is counterbalanced. Every event goes to an append-only log on the phone. Claude mode is blocked during sessions, so no participant data leaves the device.
+- **User control.** A stop control is always available. In learning mode, users can switch to sound only and adjust vibration strength.
+
+**Status:** the pilot has not been run. Testing on real phones and institutional approval come first.
+
+---
+
 ## Requirements
 
 - Node.js 18 or newer, with npm
