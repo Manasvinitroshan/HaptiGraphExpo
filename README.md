@@ -1,176 +1,104 @@
 # HaptiGraph
 
-**Adaptive haptic-acoustic rendering of mathematical functions for accessible graph comprehension.**
+Explore mathematical graphs through sound and vibration. Type a function and the phone plays it from left to right: pitch follows the height of the curve, vibration follows the slope, and distinct cues mark peaks, valleys and zero crossings.
 
-HaptiGraph lets users explore mathematical graphs through vibration and sound — no screen required. As a user traverses a function, the phone vibrates at intensities and rhythms that encode slope, curvature, and key landmarks (peaks, valleys, zero-crossings). An on-device adaptive engine (multi-armed bandit + reward model) personalises the feedback pattern over time based on the user's self-reported comprehension.
+Built with Expo (SDK 58) and React Native. It runs in **Expo Go**, so you don't need Xcode or Android Studio.
 
 ---
 
 ## Requirements
 
-| Tool | Version |
-|------|---------|
-| Node.js | ≥ 18 |
-| npm | ≥ 9 |
-| Expo CLI | ≥ 0.18 (bundled via npx) |
-| Expo Go app | Latest (iOS or Android) |
+- Node.js 18 or newer, with npm
+- A phone with **Expo Go** (App Store or Google Play)
+- Phone and computer on the same Wi-Fi
 
-No native build or Xcode/Android Studio required — runs entirely through **Expo Go**.
+Use a real phone: simulators don't vibrate.
 
 ---
 
-## Setup
+## Run the app
 
 ```bash
-# 1. Clone the repo
 git clone https://github.com/Manasvinitroshan/HaptiGraphExpo.git
 cd HaptiGraphExpo
-
-# 2. Install dependencies
 npm install
-
-# 3. Start the dev server
 npx expo start
 ```
 
-Scan the QR code with **Expo Go** on your phone (iOS or Android).
+Scan the QR code with Expo Go (iPhone: use the Camera app). The app opens on your phone.
 
-To target a specific platform:
-
-```bash
-npx expo start --ios      # iOS simulator
-npx expo start --android  # Android emulator
-```
-
-If port 8081 is busy:
+Useful variants:
 
 ```bash
-npx expo start --port 8082
+npx expo start --clear        # clear the bundler cache if something looks stale
+npx expo start --port 8082    # if port 8081 is busy
+npx expo start --tunnel       # if the phone can't reach your computer on the local network
 ```
 
-### Claude advisor (optional)
+---
 
-Claude mode needs a small server on your laptop. It holds the Anthropic API key so the key never ships inside the app.
+## Optional: Claude mode
+
+The learning screen can ask Claude to suggest a vibration setting. This needs a small local server that holds your Anthropic API key, so the key never ships inside the app.
 
 ```bash
 npm run advisor:install                              # first time only
 echo "ANTHROPIC_API_KEY=sk-ant-..." > server/.env    # git-ignored
-npm run dev                                          # starts the advisor and Expo together
+npm run dev                                          # starts the server and Expo together
 ```
 
-`npm run dev` replaces `npx expo start`: it starts the advisor, then Expo in the same terminal, and Ctrl+C stops both. Extra Expo flags go after `--`, e.g. `npm run dev -- --clear`. If you'd rather keep them separate, run `npm run advisor` in one terminal and `npx expo start` in another. Both must keep running.
+`npm run dev` replaces `npx expo start`, and Ctrl+C stops both. Extra Expo flags go after `--`, e.g. `npm run dev -- --clear`. With `--tunnel`, also set `EXPO_PUBLIC_ADVISOR_URL=http://<your-computer-ip>:8787`.
 
-The phone finds the server automatically through the Metro host address, so the phone and the laptop must be on the same Wi-Fi. With `expo start --tunnel`, set `EXPO_PUBLIC_ADVISOR_URL=http://<laptop-ip>:8787` instead.
+Everything else works without the server.
 
 ---
 
-## Project Structure
+## Using the app
 
-```
-HaptiGraphExpo/
-├── App.js                          # Root — splash → home → learning
-├── src/
-│   ├── screens/
-│   │   ├── SplashScreen.js         # Animated launch screen
-│   │   ├── HomeScreen.js           # Equation input
-│   │   └── LearningScreen.js       # Graph + haptic playback
-│   ├── components/
-│   │   ├── GraphInput.js           # Math equation input + keyboard
-│   │   ├── GraphVisualizer.js      # SVG graph with feature annotations
-│   │   ├── HapticController.js     # Playback controls (play/pause/stop)
-│   │   ├── HapticLegend.js         # Interactive feedback key (5 s previews)
-│   │   ├── LandmarkCueSettings.js  # Choose peak / valley / zero cues
-│   │   └── AudioEngine.js          # Hidden WebView running Web Audio API
-│   ├── utils/
-│   │   ├── graphParser.js          # Recursive-descent parser → AST → sampler
-│   │   ├── hapticEngine.js         # Sequence builder + haptic player
-│   │   ├── landmarkCues.js         # Landmark cue options, sets, player
-│   │   └── soundEngine.js          # JS bridge to AudioEngine WebView
-│   ├── constants/
-│   │   └── hapticsConfig.js        # Slope/curvature thresholds, feature patterns
-│   ├── hooks/
-│   │   ├── useGraphLearning.js     # State + session management
-│   │   ├── useHaptics.js           # Haptic playback loop
-│   │   ├── useAdaptiveHaptics.js   # Bandit-driven adaptive overrides
-│   │   └── useLandmarkCues.js      # Current landmark cue choices
-│   └── ml/
-│       ├── adaptiveEngine.js       # Orchestrates bandit + reward model
-│       ├── banditModel.js          # ε-greedy multi-armed bandit
-│       ├── rewardModel.js          # Reward signal from user confidence
-│       └── interactionLogger.js    # Session event logger
+On the home screen:
+
+- **Type a function** (e.g. `x^2 - 4`, `sin(x)`, `2*x + 1`) or tap an example, then tap **Generate Graph** to open the **learning screen**. There you can:
+  - play, pause or stop the graph;
+  - choose sound only or sound and vibration;
+  - pick a vibration strength (Light, Normal, Heavy), or let the Bandit or Claude choose it;
+  - change the peak, valley and zero-crossing cues;
+  - answer practice questions about the shape.
+- **Feedback Key:** tap a row to hear or feel each cue.
+- **Draw a Function:** sketch a curve with your finger and the app guesses the function.
+- **Research study mode:** guided sessions run by a researcher. The function stays hidden, and results can be exported from the Research data screen.
+
+**Stop sound and vibration** is always on screen while something is playing.
+
+---
+
+## Tests
+
+```bash
+npm test
 ```
 
 ---
 
-## How It Works
+## Troubleshooting
 
-### 1. Equation Parsing
-`graphParser.js` implements a full recursive-descent parser — no `eval`. The equation string is tokenised, parsed to an AST, and compiled to a reusable evaluator function. 201 points are sampled over x ∈ [−10, 10].
-
-### 2. Numerical Analysis
-For each sample point, first and second derivatives are computed via central differences (O(h²) error). These drive the haptic mapping:
-
-| Signal | Source | Encoding |
-|--------|--------|----------|
-| Vibration intensity | Slope \|f'(x)\| | Light / Medium / Heavy impact |
-| Pulse speed | Curvature \|f''(x)\| | 160 / 90 / 35 ms delay |
-| Landmark cue | Peak / valley / zero crossing | Vibration + sound the participant chooses (section 6) |
-
-### 3. Adaptive Engine
-An ε-greedy multi-armed bandit selects from haptic intensity presets. After each session the user reports their equation guess and confidence; the reward model converts this to a scalar reward and updates the bandit arm weights.
-
-### 4. Audio
-Sound feedback is generated by a hidden WebView running the Web Audio API (`AudioEngine.js`). Tone frequency tracks the normalised y position of each point; tone waveform and volume encode slope intensity.
-
-### 5. Claude advisor (Stage 1 personalization)
-The learning screen has an **Adaptation** switch: **Bandit** (the ε-greedy engine above) or **Claude**.
-
-In Claude mode, playback uses one of three gain presets (`src/constants/hapticPresets.js`). A preset shifts the slope-to-tap-strength mapping one step softer (Light), keeps it as is (Normal), or makes it one step stronger (Heavy), and scales the tone volume to match. Pulse speed and per-point volume still vary as in Bandit mode, and presets never change landmark cues. After each answer, the app sends the participant's recent sessions to `server/`. These include the function played, the guess, the result, confidence, response time, the preset used, any non-standard landmark cues and an optional comment. The server asks Claude (`claude-opus-5-5`, structured output) for a recommendation. The server enforces the allowed presets and keeps the current preset when evidence is insufficient. The app re-validates the reply and applies a change only if the participant accepts it.
-
-Every recommendation and decision is appended to `server/logs/advisor.jsonl` (git-ignored). That file is the starting point for a Stage 2 dataset. Set `ADVISOR_MODEL` / `ADVISOR_EFFORT` in `server/.env` to change the model or effort (default `medium`, about 2–6 s per recommendation).
-
-### 6. Landmark cues
-The **Landmark cues** card on the learning screen sets what fires at peaks, valleys and zero crossings, in both Bandit and Claude modes. Each landmark has its own vibration (system success or warning, light tick, double tap, triple tap, long buzz, soft-strong-soft, strong-soft-strong, or off) and its own sound (rising or falling chime, tick, up-down or down-up notes, double beep, bell, spoken word, or off). Three starting sets cover the common cases, and any landmark can then be changed on its own:
-
-- **Standard**: the original cues and timing, so earlier sessions stay comparable.
-- **Shape**: cues trace the curve (up then down at a peak, down then up at a valley), and each sound shares its vibration's rhythm.
-- **Spoken**: says "peak", "valley" or "zero", with the standard vibrations.
-
-Changing a cue plays it immediately. The card warns when a landmark is switched off or when two landmarks would feel and sound the same. With VoiceOver, each setting is one adjustable control (swipe up or down to change it). The Feedback Key on the home screen previews the current choice. Each trial logs the cues it used, and Claude sees them whenever they differ from Standard. Like the bandit, the choice lasts until the app restarts. Definitions are in `src/utils/landmarkCues.js`.
-
-Why these options:
-- Vibration patterns differ mainly by rhythm, the dimension phone actuators render most reliably. Tactons ([Brewster & Brown 2004](https://eprints.gla.ac.uk/3443)) and rhythm-based haptic icons ([Ternes & MacLean 2008](https://www.cs.ubc.ca/labs/spin/sites/default/files/local_pdfs/ternes2008eh_0.pdf)) support this. Recognition falls as more values are packed into each parameter ([Brown, Brewster & Purchase 2006](https://core.ac.uk/download/1393792.pdf)), so each landmark gets one clear pattern.
-- Sounds that share a vibration's rhythm follow crossmodal icons: training in one sense transferred to the other at about 90% recognition ([Hoggan 2010](https://theses.gla.ac.uk/1863)). Counting taps and sound duration were the most accurately decoded audio mappings for blind listeners ([Wang, Jung & Kim 2022](https://pages.cs.wisc.edu/~yeaseulkim/assets/papers/2022_auditory_mapping.pdf)).
-- AudioFunctions.web marks minima, maxima and axis crossings with earcons. It uses spoken labels for beginners and musical notes an octave apart for experienced users, and lists letting users choose earcons as future work ([Ahmetovic et al. 2019](https://air.unimi.it/handle/2434/697934)). A bell for axis crossings follows [Gatto et al. 2024](https://doi.org/10.1109/ACCESS.2024.3448509). Speech was the most learnable notification sound ([Garzonis et al. 2009](https://researchportal.bath.ac.uk/en/publications/auditory-icon-and-earcon-mobile-service-notifications-intuitivene/)).
-- Starting sets plus per-landmark control: in a study of vibration customization, users liked choosing only from presets least. They preferred options that balance control with convenience ([Seifi, Anthonypillai & MacLean 2014](https://www.cs.ubc.ca/labs/spin/sites/default/files/local_pdfs/End-user_customization_of_affective_tactile_messages_A_qualitative_examination_of_tool_parameters.pdf)). Letting people choose their own tactile signals did not improve recall over assigned ones ([Enriquez & MacLean 2008](https://www.cs.ubc.ca/labs/spin/node/100)), so landmark cues are logged as a study variable rather than assumed to help.
-- Apple recommends using system haptics only for their documented meaning ([HIG: Playing haptics](https://developer.apple.com/design/human-interface-guidelines/playing-haptics)). The Standard valley's "warning" pattern is kept for continuity, with neutral alternatives offered.
+- **No sound:** turn the volume up, and on iPhone check the silent switch. The first sound can take a second or two while the audio engine starts.
+- **No vibration:** make sure you're on a real phone and that system haptics are enabled.
+- **"Project is incompatible with this version of Expo Go":** update Expo Go. The project uses SDK 58.
+- **Claude mode can't connect:** make sure `npm run dev` (or `npm run advisor`) is running and the phone is on the same Wi-Fi.
 
 ---
 
-## Key Dependencies
+## Project structure
 
-```json
-"expo":                    "~58.0.26",
-"expo-haptics":            "~58.0.8",
-"expo-speech":             "~58.0.4",
-"react-native-svg":        "15.16.0",
-"react-native-webview":    "14.0.1",
-"react-native-safe-area-context": "~5.11.1"
 ```
-
-Full list in `package.json`.
-
----
-
-## Running on a Physical Device
-
-1. Install **Expo Go** from the App Store / Google Play.
-2. Run `npx expo start` in the project directory.
-3. Scan the QR code. Haptic feedback requires a physical device — simulators do not vibrate.
-
----
-
-## Notes
-
-- Sound playback uses `react-native-webview` to host a Web Audio API context. On first load there may be a 1–2 s warm-up delay.
-- The adaptive engine state persists in React component state only — it resets on app restart.
+App.js            screen flow
+src/screens/      home, learning, draw, study and data screens
+src/components/   graph input, graph view, Feedback Key, cue settings, audio engine
+src/feedback/     turns a graph into sound and vibration cues
+src/study/        study sessions
+src/research/     on-device session log and export
+src/ml/           bandit and Claude-mode client
+src/utils/        equation parser, landmark cues, sound bridge
+server/           optional Claude server
+__tests__/        Jest tests
+```
