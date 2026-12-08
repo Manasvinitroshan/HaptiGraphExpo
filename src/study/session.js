@@ -324,6 +324,7 @@ export function createStudySession(options) {
       canFinishExploring: phase === 'explore' && (cur?.plays ?? 0) > 0,
       question: null,
       feedback: null,
+      cueKey: cueKeyState(),
     };
     if (phase === 'block_intro') view.instructions = CONDITION_INSTRUCTIONS[block.condition];
     if (cur) {
@@ -342,6 +343,47 @@ export function createStudySession(options) {
       }
     }
     return view;
+  }
+
+  /**
+   * What the Feedback Key may preview right now (approved 2026-12-06): the
+   * current part's condition, and the vibration strength of the current graph
+   * (the default outside a graph; none in the sound-only condition). Null once
+   * the session has ended.
+   */
+  function cueKeyState() {
+    if (phase === 'complete' || phase === 'aborted') return null;
+    const block = plan.blocks[blockIndex];
+    if (!block) return null;
+    const condition = block.condition;
+    const preset = condition === 'audio' ? null : (cur?.preset ?? DEFAULT_PRESET);
+    return { condition, preset };
+  }
+
+  /**
+   * Logs one Feedback Key preview. Allowed in every phase until the session
+   * ends, so analysts can check that access to the key was equal across
+   * conditions.
+   * @param {{ cue: string, channels: string[] }} detail
+   */
+  function recordCueKeyPreview(detail = {}) {
+    const key = cueKeyState();
+    if (!key) throw new Error(`The feedback key is not available in phase "${phase}".`);
+    const channels = Array.isArray(detail.channels)
+      ? detail.channels.filter((c) => c === 'sound' || c === 'vibration')
+      : [];
+    if (key.condition === 'audio' && channels.includes('vibration')) {
+      throw new Error('Vibration previews are not available in the sound-only condition.');
+    }
+    emit('cue_key_preview', {
+      phase,
+      blockIndex,
+      condition: key.condition,
+      preset: key.preset,
+      trialId: cur?.plan.trialId ?? null,
+      cue: String(detail.cue ?? '').slice(0, 40),
+      channels,
+    });
   }
 
   /** Encoded cue stream for the player; only available while exploring. */
@@ -377,7 +419,7 @@ export function createStudySession(options) {
     sessionId,
     seed,
     plan,
-    beginBlock, startExploring, recordPlayback, finishExploring, answer,
+    beginBlock, startExploring, recordPlayback, recordCueKeyPreview, finishExploring, answer,
     continueAfterFeedback, finishReconstruction, nextTrial, abort,
     getView, getPlayback, getResults, autoAdvanceForTest,
     getLogErrorCount: () => logErrors,

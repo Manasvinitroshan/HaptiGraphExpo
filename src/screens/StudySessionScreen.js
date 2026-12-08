@@ -12,7 +12,9 @@ import Constants from 'expo-constants';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Alert, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import AudioEngine from '../components/AudioEngine';
+import HapticLegend from '../components/HapticLegend';
 import { Body, Button, COLORS, Heading, Panel } from '../components/ui';
+import { DEFAULT_PRESET } from '../constants/hapticPresets';
 import useCuePlayback from '../hooks/useCuePlayback';
 import { createFileStorage } from '../research/fileStorage';
 import { createResearchLog } from '../research/researchLog';
@@ -25,6 +27,8 @@ import soundEngine from '../utils/soundEngine';
 export default function StudySessionScreen({ config, onExit, storageFactory = createFileStorage }) {
   const audioRef = useRef(null);
   const [, setTick] = useState(0);
+  const [keyStop, setKeyStop] = useState(0);
+  const stopKeyPreview = useCallback(() => setKeyStop((n) => n + 1), []);
   const refresh = () => setTick((t) => t + 1);
 
   // Lazy one-time initialisation. The log is created first because
@@ -114,7 +118,18 @@ export default function StudySessionScreen({ config, onExit, storageFactory = cr
         <Text style={styles.progress} accessibilityRole="text">
           {`Part ${view.blockNumber} of ${view.blockCount}${view.conditionLabel ? `: ${view.conditionLabel}` : ''}`}
         </Text>
-        <PhaseContent view={view} session={session} playback={playback} act={act} onExit={onExit} />
+        <PhaseContent view={view} session={session} playback={playback} act={act} onExit={onExit} stopKeyPreview={stopKeyPreview} />
+        {view.cueKey ? (
+          // Feedback Key in every phase, filtered by condition (approved 2026-12-06):
+          // sound only in the sound-only part; vibration at the current graph's strength.
+          <HapticLegend
+            condition={view.cueKey.condition}
+            preset={view.cueKey.preset ?? DEFAULT_PRESET}
+            stopSignal={`${view.blockNumber}|${view.phase}|${view.trialLabel ?? ''}|${keyStop}`}
+            onBeforePreview={() => { if (playback.isPlaying && !playback.isPaused) playback.pause(); }}
+            onPreview={(info) => session.recordCueKeyPreview(info)}
+          />
+        ) : null}
       </ScrollView>
 
       <View style={styles.footer}>
@@ -129,7 +144,7 @@ export default function StudySessionScreen({ config, onExit, storageFactory = cr
   );
 }
 
-function PhaseContent({ view, session, playback, act, onExit }) {
+function PhaseContent({ view, session, playback, act, onExit, stopKeyPreview }) {
   switch (view.phase) {
     case 'block_intro':
       return (
@@ -137,6 +152,11 @@ function PhaseContent({ view, session, playback, act, onExit }) {
           <Heading>{view.conditionLabel}</Heading>
           <Body>{view.instructions}</Body>
           <Body muted>You will start with practice graphs. During practice you will hear whether each answer was right.</Body>
+          <Body muted>
+            {view.cueKey?.condition === 'audio'
+              ? 'The Feedback Key below lets you hear each sound again at any time.'
+              : 'The Feedback Key below lets you hear and feel each cue again at any time.'}
+          </Body>
           <Button label="Start this part" onPress={() => act(() => session.beginBlock())} />
         </Panel>
       );
@@ -153,6 +173,7 @@ function PhaseContent({ view, session, playback, act, onExit }) {
 
     case 'explore': {
       const startPlay = () => act(() => {
+        stopKeyPreview();
         const pb = session.getPlayback();
         if (pb) playback.play(pb.encoded, { landmarks: getLandmarkCues() });
       });
@@ -164,11 +185,11 @@ function PhaseContent({ view, session, playback, act, onExit }) {
           {!playback.isPlaying ? (
             <Button label={view.canFinishExploring ? 'Play again' : 'Play the graph'} onPress={startPlay} />
           ) : playback.isPaused ? (
-            <Button label="Resume" onPress={() => playback.resume()} />
+            <Button label="Resume" onPress={() => { stopKeyPreview(); playback.resume(); }} />
           ) : (
             <Button label="Pause" onPress={() => playback.pause()} />
           )}
-          <Button label="Stop sound and vibration" tone="danger" onPress={() => playback.stop()} disabled={!playback.isPlaying} />
+          <Button label="Stop sound and vibration" tone="danger" onPress={() => { stopKeyPreview(); playback.stop(); }} disabled={!playback.isPlaying} />
           <Button
             label="I am done listening"
             tone="secondary"
