@@ -3,9 +3,9 @@ import { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
-import DrawScreen from './src/screens/DrawScreen';
 import HomeScreen from './src/screens/HomeScreen';
 import LearningScreen from './src/screens/LearningScreen';
+import LearningSetupScreen from './src/screens/LearningSetupScreen';
 import ResearchDataScreen from './src/screens/ResearchDataScreen';
 import StudySessionScreen from './src/screens/StudySessionScreen';
 import StudySetupScreen from './src/screens/StudySetupScreen';
@@ -38,23 +38,25 @@ export default function App() {
 
         {screen === 'home' && (
           <HomeScreen
+            onLearningMode={() => setScreen('learningSetup')}
+            onStudyMode={() => setScreen('studySetup')}
+          />
+        )}
+        {screen === 'learningSetup' && (
+          <LearningSetupScreen
             equation={graphLearning.equation}
             setEquation={graphLearning.setEquation}
             onStart={handleStart}
             isLoading={graphLearning.isLoading}
-            onDrawMode={() => setScreen('draw')}
-            onStudyMode={() => setScreen('studySetup')}
+            onBack={() => setScreen('home')}
           />
         )}
         {screen === 'learning' && (
           <LearningScreen
             equation={graphLearning.equation}
             graphData={graphLearning.graphData}
-            onBack={() => setScreen('home')}
+            onBack={() => setScreen('learningSetup')}
           />
-        )}
-        {screen === 'draw' && (
-          <DrawScreen onBack={() => setScreen('home')} />
         )}
         {/* Experimental mode: separate from learning mode; no equation entry,
             hidden stimuli, persistent local log, advisor blocked. */}
@@ -82,6 +84,6 @@ export default function App() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0f1117',
+    backgroundColor: '#09090b',
   },
 });

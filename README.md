@@ -110,16 +110,14 @@ Everything else works without the server.
 
 ## Using the app
 
-On the home screen:
+The home screen has two modes.
 
-- **Type a function** (e.g. `x^2 - 4`, `sin(x)`, `2*x + 1`) or tap an example, then tap **Generate Graph** to open the **learning screen**. There you can:
+- **Learning mode:** type a function (e.g. `x^2 - 4`, `sin(x)`, `2*x + 1`) or tap an example. Open the **Feedback key** and tap a row to hear or feel each cue. Then tap **Generate graph** to open the **learning screen**. There you can:
   - play, pause or stop the graph;
   - choose sound only or sound and vibration;
   - pick a vibration strength (Light, Normal, Heavy), or let the Bandit or Claude choose it;
   - change the peak, valley and zero-crossing cues;
   - answer practice questions about the shape.
-- **Feedback Key:** tap a row to hear or feel each cue.
-- **Draw a Function:** sketch a curve with your finger and the app guesses the function.
 - **Research study mode:** guided sessions run by a researcher. The function stays hidden, and results can be exported from the Research data screen.
 
 **Stop sound and vibration** is always on screen while something is playing.
@@ -147,7 +145,7 @@ npm test
 
 ```
 App.js            screen flow
-src/screens/      home, learning, draw, study and data screens
+src/screens/      home, learning, study and data screens
 src/components/   graph input, graph view, Feedback Key, cue settings, audio engine
 src/feedback/     turns a graph into sound and vibration cues
 src/study/        study sessions
