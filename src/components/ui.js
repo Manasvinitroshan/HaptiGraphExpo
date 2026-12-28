@@ -2,24 +2,39 @@
  * ui.js — small shared building blocks for the learning and study screens.
  * Every control has an explicit accessibility role and label, a touch target
  * of at least 48 dp, and visible pressed / disabled states.
+ *
+ * Visual language follows shadcn/ui's dark "zinc" theme: neutral greys,
+ * 1 px borders, 8–12 px radii, no shadows or glows, and colour reserved for
+ * meaning (errors, warnings, graph features). shadcn/ui itself is a web
+ * library, so the tokens are reproduced here for React Native.
  */
 
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 export const COLORS = {
-  bg: '#0f1117',
-  panel: '#1a1d2e',
-  border: '#2e3248',
-  text: '#e8eaf6',
-  muted: '#9fa8c0',
-  accent: '#4f9eff',
-  success: '#4fff91',
-  danger: '#ff6b6b',
-  warning: '#ffcc66',
+  bg: '#09090b',        // background (zinc-950)
+  panel: '#09090b',     // card: same as background, separated by its border
+  raised: '#18181b',    // muted surface: hover, pressed, insets (zinc-900)
+  secondary: '#27272a', // secondary fill (zinc-800)
+  border: '#27272a',    // borders and inputs (zinc-800)
+  borderStrong: '#3f3f46', // axes, emphasised borders (zinc-700)
+  ring: '#d4d4d8',      // focus ring (zinc-300)
+  text: '#fafafa',      // foreground (zinc-50)
+  muted: '#a1a1aa',     // muted foreground (zinc-400), 7.7:1 on bg
+  placeholder: '#71717a', // placeholders only (zinc-500)
+  accent: '#fafafa',    // primary fill
+  onAccent: '#18181b',  // text on primary fill
+  success: '#4ade80',   // green-400
+  danger: '#f87171',    // red-400, for text and icons
+  dangerFill: '#991b1b', // red-800, destructive buttons (8:1 with white text)
+  warning: '#fbbf24',   // amber-400
 };
+
+export const RADIUS = { sm: 6, md: 8, lg: 12 };
 
 export function Button({ label, onPress, disabled = false, tone = 'primary', hint, style, testID }) {
   const toneStyle = { primary: styles.primary, secondary: styles.secondary, danger: styles.danger }[tone];
+  const textStyle = { primary: styles.primaryText, secondary: styles.secondaryText, danger: styles.dangerText }[tone];
   return (
     <Pressable
       testID={testID}
@@ -28,8 +43,14 @@ export function Button({ label, onPress, disabled = false, tone = 'primary', hin
       accessibilityLabel={label}
       accessibilityHint={hint}
       accessibilityState={{ disabled }}
-      style={({ pressed }) => [styles.button, toneStyle, disabled && styles.disabled, pressed && !disabled && styles.pressed, style]}>
-      <Text style={[styles.buttonText, tone === 'secondary' && styles.secondaryText]}>{label}</Text>
+      style={({ pressed }) => [
+        styles.button,
+        toneStyle,
+        disabled && styles.disabled,
+        pressed && !disabled && (tone === 'secondary' ? styles.secondaryPressed : styles.pressed),
+        style,
+      ]}>
+      <Text style={[styles.buttonText, textStyle]}>{label}</Text>
     </Pressable>
   );
 }
@@ -54,6 +75,15 @@ export function Body({ children, muted, style }) {
   return <Text style={[styles.body, muted && styles.muted, style]}>{children}</Text>;
 }
 
+/** Small outlined label, e.g. to mark where a suggestion came from. */
+export function Badge({ label }) {
+  return (
+    <View style={styles.badge}>
+      <Text style={styles.badgeText}>{label}</Text>
+    </View>
+  );
+}
+
 /** A row of mutually exclusive choices announced as radio buttons. */
 export function Choice({ options, value, onChange, label }) {
   return (
@@ -67,7 +97,7 @@ export function Choice({ options, value, onChange, label }) {
             accessibilityRole="radio"
             accessibilityState={{ checked: selected }}
             accessibilityLabel={o.label}
-            style={({ pressed }) => [styles.choice, selected && styles.choiceSelected, pressed && styles.pressed]}>
+            style={({ pressed }) => [styles.choice, selected && styles.choiceSelected, pressed && !selected && styles.choicePressed]}>
             <Text style={[styles.choiceText, selected && styles.choiceTextSelected]}>{o.label}</Text>
           </Pressable>
         );
@@ -77,22 +107,28 @@ export function Choice({ options, value, onChange, label }) {
 }
 
 const styles = StyleSheet.create({
-  button: { minHeight: 52, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
+  button: { minHeight: 48, borderRadius: RADIUS.md, paddingHorizontal: 16, paddingVertical: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
   primary: { backgroundColor: COLORS.accent, borderColor: COLORS.accent },
-  secondary: { backgroundColor: COLORS.panel, borderColor: COLORS.border },
-  danger: { backgroundColor: '#5a1f24', borderColor: COLORS.danger },
+  secondary: { backgroundColor: 'transparent', borderColor: COLORS.border },
+  danger: { backgroundColor: COLORS.dangerFill, borderColor: COLORS.dangerFill },
   disabled: { opacity: 0.4 },
-  pressed: { opacity: 0.75 },
-  buttonText: { color: '#0b0d14', fontSize: 17, fontWeight: '700', textAlign: 'center' },
+  pressed: { opacity: 0.85 },
+  secondaryPressed: { backgroundColor: COLORS.raised },
+  buttonText: { fontSize: 16, fontWeight: '500', textAlign: 'center' },
+  primaryText: { color: COLORS.onAccent },
   secondaryText: { color: COLORS.text },
-  panel: { backgroundColor: COLORS.panel, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, padding: 16, gap: 12 },
-  h1: { color: COLORS.text, fontSize: 24, fontWeight: '800' },
-  h2: { color: COLORS.text, fontSize: 18, fontWeight: '700' },
-  body: { color: COLORS.text, fontSize: 16, lineHeight: 23 },
-  muted: { color: COLORS.muted, fontSize: 14 },
+  dangerText: { color: COLORS.text },
+  panel: { backgroundColor: COLORS.panel, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, padding: 16, gap: 12 },
+  h1: { color: COLORS.text, fontSize: 24, fontWeight: '600', letterSpacing: -0.4 },
+  h2: { color: COLORS.text, fontSize: 18, fontWeight: '600', letterSpacing: -0.2 },
+  body: { color: COLORS.text, fontSize: 16, lineHeight: 24 },
+  muted: { color: COLORS.muted, fontSize: 14, lineHeight: 20 },
+  badge: { alignSelf: 'flex-start', borderRadius: RADIUS.sm, borderWidth: 1, borderColor: COLORS.border, paddingHorizontal: 8, paddingVertical: 2 },
+  badgeText: { color: COLORS.muted, fontSize: 12, fontWeight: '500' },
   choiceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  choice: { minHeight: 48, minWidth: 48, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.bg },
-  choiceSelected: { borderColor: COLORS.accent, backgroundColor: '#1d2f4d' },
-  choiceText: { color: COLORS.muted, fontSize: 15, fontWeight: '600' },
-  choiceTextSelected: { color: COLORS.text },
+  choice: { minHeight: 48, minWidth: 48, paddingHorizontal: 14, justifyContent: 'center', borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, backgroundColor: 'transparent' },
+  choicePressed: { backgroundColor: COLORS.raised },
+  choiceSelected: { borderColor: COLORS.accent, backgroundColor: COLORS.accent },
+  choiceText: { color: COLORS.muted, fontSize: 15, fontWeight: '500' },
+  choiceTextSelected: { color: COLORS.onAccent },
 });

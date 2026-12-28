@@ -11,6 +11,7 @@
 
 import { useState } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Play, TriangleAlert } from 'lucide-react-native';
 import useLandmarkCues from '../hooks/useLandmarkCues';
 import {
   CUE_SETS,
@@ -25,6 +26,7 @@ import {
   playLandmarkCue,
   setLandmarkCue,
 } from '../utils/landmarkCues';
+import { COLORS, RADIUS } from './ui';
 
 export default function LandmarkCueSettings({ disabled = false }) {
   const cues = useLandmarkCues();
@@ -62,7 +64,7 @@ export default function LandmarkCueSettings({ disabled = false }) {
           <Text style={styles.title}>Landmark cues</Text>
           <Text style={styles.subtitle}>{setLabel} · peaks, valleys, zero crossings</Text>
         </View>
-        <Text style={styles.chevron}>{open ? '▴' : '▾'}</Text>
+        {open ? <ChevronUp size={16} color={C.sub} /> : <ChevronDown size={16} color={C.sub} />}
       </Pressable>
 
       {open && (
@@ -109,7 +111,8 @@ export default function LandmarkCueSettings({ disabled = false }) {
                   style={({ pressed }) => [styles.previewBtn, (pressed || disabled) && styles.dimmed]}
                   accessibilityRole="button"
                   accessibilityLabel={`Preview ${LANDMARK_LABELS[landmark].toLowerCase()} cue, ${cueSummary(landmark, cues)}`}>
-                  <Text style={styles.previewText}>▶ Preview</Text>
+                  <Play size={12} color={C.text} />
+                  <Text style={styles.previewText}>Preview</Text>
                 </Pressable>
               </View>
               <CueStepper
@@ -132,7 +135,10 @@ export default function LandmarkCueSettings({ disabled = false }) {
           ))}
 
           {problems.map((problem) => (
-            <Text key={problem} style={styles.problem}>⚠ {problem}</Text>
+            <View key={problem} style={styles.problemRow}>
+              <TriangleAlert size={14} color={C.warn} />
+              <Text style={styles.problem}>{problem}</Text>
+            </View>
           ))}
         </View>
       )}
@@ -167,11 +173,11 @@ function CueStepper({ title, landmarkLabel, options, value, disabled, onChange }
       }}>
       <Text style={styles.stepperTitle}>{title}</Text>
       <Pressable onPress={() => step(-1)} disabled={disabled} hitSlop={10} style={styles.arrowBtn}>
-        <Text style={styles.arrow}>‹</Text>
+        <ChevronLeft size={18} color={C.text} />
       </Pressable>
       <Text style={styles.stepperValue} numberOfLines={1}>{valueLabel}</Text>
       <Pressable onPress={() => step(1)} disabled={disabled} hitSlop={10} style={styles.arrowBtn}>
-        <Text style={styles.arrow}>›</Text>
+        <ChevronRight size={18} color={C.text} />
       </Pressable>
     </View>
   );
@@ -180,59 +186,61 @@ function CueStepper({ title, landmarkLabel, options, value, disabled, onChange }
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
 const C = {
-  surface: '#1a1d2e',
-  inset:   '#12151f',
-  border:  '#2e3248',
-  primary: '#4f9eff',
-  text:    '#e8eaf6',
-  sub:     '#9fa8c0',
-  muted:   '#5a6080',
-  warn:    '#f0b429',
+  raised:  COLORS.raised,
+  border:  COLORS.border,
+  primary: COLORS.accent,
+  onPrimary: COLORS.onAccent,
+  text:    COLORS.text,
+  sub:     COLORS.muted,
+  warn:    COLORS.warning,
 };
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: C.surface, borderRadius: 14,
+    borderRadius: RADIUS.lg,
     borderWidth: 1, borderColor: C.border, overflow: 'hidden',
   },
-  header: { flexDirection: 'row', alignItems: 'center', padding: 16, gap: 10 },
-  headerPressed: { backgroundColor: '#222638' },
+  header: { flexDirection: 'row', alignItems: 'center', minHeight: 48, padding: 16, gap: 10 },
+  headerPressed: { backgroundColor: C.raised },
   headerText: { flex: 1, gap: 2 },
-  title: { fontSize: 14, fontWeight: '700', color: C.text },
-  subtitle: { fontSize: 12, color: C.sub },
-  chevron: { fontSize: 14, color: C.muted },
+  title: { fontSize: 16, fontWeight: '600', color: C.text },
+  subtitle: { fontSize: 13, color: C.sub },
 
   body: {
     borderTopWidth: 1, borderTopColor: C.border,
     paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16, gap: 10,
   },
-  hint: { fontSize: 12, color: C.sub, lineHeight: 17 },
-  label: { fontSize: 12, color: C.sub, fontWeight: '600' },
+  hint: { fontSize: 13, color: C.sub, lineHeight: 18 },
+  label: { fontSize: 14, color: C.text, fontWeight: '500' },
 
   setRow: { flexDirection: 'row', gap: 8 },
   setBtn: {
-    flex: 1, paddingVertical: 10, alignItems: 'center',
-    borderRadius: 10, borderWidth: 1.5, borderColor: C.border,
+    flex: 1, minHeight: 44, justifyContent: 'center', alignItems: 'center',
+    borderRadius: RADIUS.md, borderWidth: 1, borderColor: C.border,
   },
-  setBtnSelected: { borderColor: C.primary, backgroundColor: C.primary + '22' },
-  setBtnText: { fontSize: 12, fontWeight: '600', color: C.sub },
-  setBtnTextSelected: { color: C.primary },
+  setBtnSelected: { borderColor: C.primary, backgroundColor: C.primary },
+  setBtnText: { fontSize: 14, fontWeight: '500', color: C.sub },
+  setBtnTextSelected: { color: C.onPrimary },
 
-  landmark: { gap: 6, marginTop: 4 },
+  landmark: { gap: 6, marginTop: 6 },
   landmarkHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  landmarkTitle: { fontSize: 13, fontWeight: '700', color: C.text },
-  previewBtn: { paddingVertical: 4, paddingHorizontal: 8 },
-  previewText: { fontSize: 12, fontWeight: '700', color: C.primary },
+  landmarkTitle: { fontSize: 14, fontWeight: '600', color: C.text },
+  previewBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    minHeight: 32, paddingHorizontal: 10,
+    borderRadius: RADIUS.md, borderWidth: 1, borderColor: C.border,
+  },
+  previewText: { fontSize: 13, fontWeight: '500', color: C.text },
 
   stepper: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: C.inset, borderRadius: 10, paddingVertical: 6, paddingHorizontal: 10,
+    flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44,
+    backgroundColor: C.raised, borderRadius: RADIUS.md, paddingVertical: 4, paddingHorizontal: 10,
   },
-  stepperTitle: { width: 66, fontSize: 12, color: C.sub },
-  arrowBtn: { paddingHorizontal: 8, paddingVertical: 2 },
-  arrow: { fontSize: 20, color: C.primary, fontWeight: '700' },
-  stepperValue: { flex: 1, textAlign: 'center', fontSize: 13, fontWeight: '600', color: C.text },
+  stepperTitle: { width: 70, fontSize: 13, color: C.sub },
+  arrowBtn: { minWidth: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' },
+  stepperValue: { flex: 1, textAlign: 'center', fontSize: 14, fontWeight: '500', color: C.text },
 
-  problem: { fontSize: 12, color: C.warn, lineHeight: 17 },
+  problemRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  problem: { flex: 1, fontSize: 13, color: C.warn, lineHeight: 18 },
   dimmed: { opacity: 0.5 },
 });

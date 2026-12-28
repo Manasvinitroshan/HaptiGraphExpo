@@ -21,13 +21,10 @@ import React, { useMemo } from 'react';
 import { Dimensions, StyleSheet, Text, View } from 'react-native';
 import Svg, {
   Circle,
-  Defs,
   G,
   Line,
-  LinearGradient,
   Path,
   Rect,
-  Stop,
   Text as SvgText,
 } from 'react-native-svg';
 
@@ -42,16 +39,15 @@ const PAD = { top: 20, right: 20, bottom: 36, left: 44 };
 // ─── Colour Palette ───────────────────────────────────────────────────────────
 
 const COLORS = {
-  background:         '#0f1117',
-  axes:               '#3a3f55',
-  gridLine:           '#1e2235',
-  curve:              '#4f9eff',
-  curveGradient:      '#a259ff',
-  peak:               '#ff4f4f',
-  valley:             '#4faaff',
-  zeroCrossing:       '#4fff91',
-label:              '#7a8099',
-  axisLabel:          '#c5cae9',
+  background:         '#09090b',   // zinc-950, matches the app background
+  border:             '#27272a',   // zinc-800
+  axes:               '#52525b',   // zinc-600
+  gridLine:           '#18181b',   // zinc-900
+  curve:              '#fafafa',   // zinc-50
+  peak:               '#f59e0b',   // amber-500
+  valley:             '#38bdf8',   // sky-400
+  zeroCrossing:       '#34d399',   // emerald-400
+  label:              '#a1a1aa',   // zinc-400
 };
 
 // ─── Scaling Utilities ────────────────────────────────────────────────────────
@@ -190,16 +186,16 @@ const Axes = React.memo(({ domain, svgW, svgH, scaleX, scaleY }) => {
 
       {/* X axis */}
       <Line x1={0} y1={xAxisY} x2={svgW} y2={xAxisY}
-        stroke={COLORS.axes} strokeWidth={1.5} />
+        stroke={COLORS.axes} strokeWidth={1} />
       {/* Y axis */}
       <Line x1={yAxisX} y1={0} x2={yAxisX} y2={svgH}
-        stroke={COLORS.axes} strokeWidth={1.5} />
+        stroke={COLORS.axes} strokeWidth={1} />
 
       {/* X tick labels */}
       {xTicks.map((v, i) => (
         <SvgText key={`xl${i}`}
           x={scaleX(v)} y={svgH + 16}
-          fontSize={9} fill={COLORS.label} textAnchor="middle">
+          fontSize={10} fill={COLORS.label} textAnchor="middle">
           {v.toFixed(1)}
         </SvgText>
       ))}
@@ -207,7 +203,7 @@ const Axes = React.memo(({ domain, svgW, svgH, scaleX, scaleY }) => {
       {yTicks.map((v, i) => (
         <SvgText key={`yl${i}`}
           x={-6} y={scaleY(v) + 3}
-          fontSize={9} fill={COLORS.label} textAnchor="end">
+          fontSize={10} fill={COLORS.label} textAnchor="end">
           {v.toFixed(1)}
         </SvgText>
       ))}
@@ -220,20 +216,20 @@ const FeatureDots = React.memo(({ peaks, valleys, zeroCrossings, scaleX, scaleY 
   <>
     {peaks.map((p, i) => (
       <React.Fragment key={`pk${i}`}>
-        <Circle cx={scaleX(p.x)} cy={scaleY(p.y)} r={5}
-          fill={COLORS.peak} opacity={0.9} />
+        <Circle cx={scaleX(p.x)} cy={scaleY(p.y)} r={4.5}
+          fill={COLORS.peak} />
         <SvgText x={scaleX(p.x) + 7} y={scaleY(p.y) - 4}
-          fontSize={8} fill={COLORS.peak}>
+          fontSize={10} fill={COLORS.peak}>
           max
         </SvgText>
       </React.Fragment>
     ))}
     {valleys.map((p, i) => (
       <React.Fragment key={`vl${i}`}>
-        <Circle cx={scaleX(p.x)} cy={scaleY(p.y)} r={5}
-          fill={COLORS.valley} opacity={0.9} />
+        <Circle cx={scaleX(p.x)} cy={scaleY(p.y)} r={4.5}
+          fill={COLORS.valley} />
         <SvgText x={scaleX(p.x) + 7} y={scaleY(p.y) + 10}
-          fontSize={8} fill={COLORS.valley}>
+          fontSize={10} fill={COLORS.valley}>
           min
         </SvgText>
       </React.Fragment>
@@ -241,7 +237,7 @@ const FeatureDots = React.memo(({ peaks, valleys, zeroCrossings, scaleX, scaleY 
     {zeroCrossings.map((p, i) => (
       <Circle key={`zc${i}`}
         cx={scaleX(p.x)} cy={scaleY(0)} r={4}
-        fill={COLORS.zeroCrossing} opacity={0.85} />
+        fill={COLORS.zeroCrossing} />
     ))}
   </>
 ));
@@ -269,31 +265,15 @@ const SlopeCurve = React.memo(({ screenPts, slopeMap }) => {
 
 // ─── Tracking Dot ────────────────────────────────────────────────────────────
 
-/** Glowing dot that follows the curve during haptic playback. */
+/** Hollow marker that follows the curve during haptic playback. */
 const TrackingDot = React.memo(({ pt }) => (
-  <>
-    {/* Outer glow ring */}
-    <Circle
-      cx={pt.px}
-      cy={pt.py}
-      r={10}
-      fill="#ffffff"
-      opacity={0.15} />
-    {/* Mid ring */}
-    <Circle
-      cx={pt.px}
-      cy={pt.py}
-      r={6}
-      fill="#ffffff"
-      opacity={0.3} />
-    {/* Solid core */}
-    <Circle
-      cx={pt.px}
-      cy={pt.py}
-      r={4}
-      fill="#ffffff"
-      opacity={0.95} />
-  </>
+  <Circle
+    cx={pt.px}
+    cy={pt.py}
+    r={6}
+    fill={COLORS.background}
+    stroke={COLORS.curve}
+    strokeWidth={2.5} />
 ));
 
 // ─── Main Component ───────────────────────────────────────────────────────────
@@ -363,16 +343,9 @@ const GraphVisualizer = React.memo(({
         height={height}
         style={styles.svg}>
 
-        <Defs>
-          <LinearGradient id="curveGrad" x1="0" y1="0" x2="1" y2="0">
-            <Stop offset="0"   stopColor={COLORS.curve}         stopOpacity="1" />
-            <Stop offset="1"   stopColor={COLORS.curveGradient} stopOpacity="1" />
-          </LinearGradient>
-        </Defs>
-
         {/* Background */}
         <Rect x={0} y={0} width={width} height={height}
-          fill={COLORS.background} rx={12} />
+          fill={COLORS.background} />
 
         {/* Plot area — offset by padding */}
         <G transform={`translate(${PAD.left}, ${PAD.top})`}>
@@ -385,14 +358,14 @@ const GraphVisualizer = React.memo(({
             scaleX={scaleX}
             scaleY={scaleY} />
 
-          {/* Curve — slope-coloured segments OR gradient path */}
+          {/* Curve — slope-coloured segments OR a single solid path */}
           {showSlope && slopeMap ? (
             <SlopeCurve screenPts={screenPts} slopeMap={slopeMap} />
           ) : (
             <Path
               d={pathD}
-              stroke="url(#curveGrad)"
-              strokeWidth={2.5}
+              stroke={COLORS.curve}
+              strokeWidth={2}
               fill="none"
               strokeLinecap="round"
               strokeLinejoin="round" />
@@ -441,12 +414,12 @@ const LegendItem = ({ color, label }) => (
 const styles = StyleSheet.create({
   container: {
     borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     overflow: 'hidden',
     backgroundColor: COLORS.background,
   },
-  svg: {
-    borderRadius: 12,
-  },
+  svg: {},
   emptyText: {
     color: COLORS.label,
     textAlign: 'center',
@@ -473,7 +446,7 @@ const styles = StyleSheet.create({
 
   legendLabel: {
     color: COLORS.label,
-    fontSize: 11,
+    fontSize: 12,
   },
 });
 

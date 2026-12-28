@@ -65,6 +65,9 @@ export default function StudySetupScreen({ onStart, onOpenData, onBack }) {
           <Text style={styles.switchLabel}>Include adaptive condition (exploratory)</Text>
           <Switch
             value={includeAdaptive}
+            trackColor={{ false: COLORS.secondary, true: COLORS.accent }}
+            thumbColor={includeAdaptive ? COLORS.onAccent : COLORS.muted}
+            ios_backgroundColor={COLORS.secondary}
             onValueChange={setIncludeAdaptive}
             accessibilityLabel="Include the exploratory adaptive condition"
           />
@@ -97,8 +100,8 @@ const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: COLORS.bg },
   container: { padding: 20, gap: 16 },
   back: { alignSelf: 'flex-start' },
-  label: { color: COLORS.muted, fontSize: 14, fontWeight: '600' },
-  input: { minHeight: 52, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border, color: COLORS.text, fontSize: 18, paddingHorizontal: 12, backgroundColor: COLORS.bg },
+  label: { color: COLORS.text, fontSize: 14, fontWeight: '500' },
+  input: { minHeight: 48, borderRadius: 8, borderWidth: 1, borderColor: COLORS.border, color: COLORS.text, fontSize: 18, paddingHorizontal: 12, backgroundColor: 'rgba(39, 39, 42, 0.3)' },
   switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 48 },
   switchLabel: { color: COLORS.text, fontSize: 15, flex: 1 },
   error: { color: COLORS.danger, fontSize: 14 },

@@ -15,11 +15,11 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import AudioEngine from '../components/AudioEngine';
 import GraphVisualizer from '../components/GraphVisualizer';
 import LandmarkCueSettings from '../components/LandmarkCueSettings';
-import { Body, Button, COLORS, Choice, Heading, Panel } from '../components/ui';
+import { Badge, Body, Button, COLORS, Choice, Heading, Panel, RADIUS } from '../components/ui';
 import { DEFAULT_PRESET, HAPTIC_PRESETS, PRESET_IDS } from '../constants/hapticPresets';
 import { encodeGraph } from '../feedback/encoding';
 import useCuePlayback from '../hooks/useCuePlayback';
@@ -48,6 +48,7 @@ const CONFIDENCE = [
 
 export default function LearningScreen({ equation, graphData, onBack }) {
   const audioRef = useRef(null);
+  const { width: windowWidth } = useWindowDimensions();
   const [muted, setMuted] = useState(false);
   useEffect(() => { soundEngine.setRef(audioRef.current); }, []);
 
@@ -201,7 +202,7 @@ export default function LearningScreen({ equation, graphData, onBack }) {
       <Text style={styles.equation} accessibilityLabel={`Function: ${equation}`}>{equation}</Text>
       <Body muted>{`Round ${round}. ${f.peaks.length} peak(s), ${f.valleys.length} valley(s), ${f.zeroCrossings.length} axis crossing(s)${f.discontinuities.length ? `, ${f.discontinuities.length} break(s)` : ''}.`}</Body>
 
-      <GraphVisualizer data={graphData} currentIndex={playback.currentIndex} showFeatures showSlope={false} />
+      <GraphVisualizer data={graphData} currentIndex={playback.currentIndex} width={windowWidth - 2 * SCREEN_PADDING} showFeatures showSlope={false} />
 
       <Panel>
         <Heading level={2}>Feedback</Heading>
@@ -286,14 +287,18 @@ function AdvisorCard({ advice, preset, onDecision, onRetry }) {
   if (advice.status === 'loading') {
     return (
       <Panel live>
-        <ActivityIndicator color={COLORS.accent} />
-        <Body muted>Claude is reviewing your answers…</Body>
+        <Badge label="Claude" />
+        <View style={styles.loadingRow}>
+          <ActivityIndicator color={COLORS.muted} />
+          <Body muted>Reviewing your answers…</Body>
+        </View>
       </Panel>
     );
   }
   if (advice.status === 'error') {
     return (
       <Panel>
+        <Badge label="Claude" />
         <Heading level={2}>No suggestion this time</Heading>
         <Body muted>{advice.error}</Body>
         <Body muted>{`Your setting stays ${currentLabel}.`}</Body>
@@ -305,8 +310,9 @@ function AdvisorCard({ advice, preset, onDecision, onRetry }) {
   const nextLabel = HAPTIC_PRESETS[rec.preset].label;
   return (
     <Panel>
+      <Badge label="Claude" />
       <Heading level={2}>{rec.changed ? `Claude suggests ${nextLabel}` : `Claude suggests keeping ${currentLabel}`}</Heading>
-      <Body>{rec.reason}</Body>
+      <Body muted>{rec.reason}</Body>
       {rec.changed ? (
         <>
           <Button label={`Switch to ${nextLabel}`} onPress={() => onDecision(true)} />
@@ -319,12 +325,15 @@ function AdvisorCard({ advice, preset, onDecision, onRetry }) {
   );
 }
 
+const SCREEN_PADDING = 20;
+
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: COLORS.bg },
-  container: { padding: 20, gap: 16 },
+  container: { padding: SCREEN_PADDING, gap: 16 },
   hidden: { width: 0, height: 0, overflow: 'hidden' },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
   equation: { color: COLORS.text, fontSize: 18, fontFamily: 'Menlo' },
-  status: { color: COLORS.muted, fontSize: 15 },
-  input: { minHeight: 80, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border, color: COLORS.text, fontSize: 16, padding: 12, backgroundColor: COLORS.bg, textAlignVertical: 'top' },
+  status: { color: COLORS.muted, fontSize: 14 },
+  loadingRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  input: { minHeight: 80, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, color: COLORS.text, fontSize: 16, padding: 12, backgroundColor: 'rgba(39, 39, 42, 0.3)', textAlignVertical: 'top' },
 });

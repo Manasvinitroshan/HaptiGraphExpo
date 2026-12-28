@@ -1,7 +1,7 @@
 /**
  * GraphInput.js
  *
- * Production-grade math equation input for the HaptiGraph learning app.
+ * Math equation input for the HaptiGraph learning app.
  * Designed for accessibility (VoiceOver / TalkBack), real-time validation,
  * and a touch-friendly math keyboard.
  *
@@ -13,7 +13,6 @@
 
 import React, {
   useCallback,
-  useEffect,
   useRef,
   useState,
 } from 'react';
@@ -28,8 +27,10 @@ import {
   TouchableWithoutFeedback,
   View,
 } from 'react-native';
+import { Check, CircleAlert, Delete, X } from 'lucide-react-native';
 import { parseEquation } from '../utils/graphParser';
 import HapticLegend from './HapticLegend';
+import { COLORS, RADIUS } from './ui';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -58,7 +59,7 @@ const MATH_KEYS = [
   { label: 'tan',  insert: 'tan(' },
   { label: 'sqrt', insert: 'sqrt('},
   { label: 'log',  insert: 'log(' },
-  { label: '⌫',    insert: null   },   // backspace — handled specially
+  { label: 'Backspace', insert: null },   // handled specially, drawn as an icon
 ];
 
 const DEBOUNCE_MS = 350;
@@ -66,24 +67,19 @@ const DEBOUNCE_MS = 350;
 // ─── Colours ──────────────────────────────────────────────────────────────────
 
 const C = {
-  bg:          '#0f1117',
-  surface:     '#1a1d2e',
-  surfaceHigh: '#222638',
-  border:      '#2e3248',
-  borderFocus: '#4f9eff',
-  borderError: '#ff4f4f',
-  primary:     '#4f9eff',
-  primaryDark: '#3b80d4',
-  text:        '#e8eaf6',
-  textSub:     '#9fa8c0',
-  textMuted:   '#5a6080',
-  chip:        '#1e2235',
-  chipActive:  '#1e3a5f',
-  chipBorder:  '#2e3a5a',
-  error:       '#ff4f4f',
-  success:     '#4fff91',
-  keyBg:       '#1e2235',
-  keyPress:    '#2a3150',
+  bg:          COLORS.bg,
+  surface:     COLORS.raised,
+  border:      COLORS.border,
+  borderFocus: COLORS.ring,
+  borderError: COLORS.danger,
+  primary:     COLORS.accent,
+  onPrimary:   COLORS.onAccent,
+  text:        COLORS.text,
+  textSub:     COLORS.muted,
+  textMuted:   COLORS.placeholder,
+  selected:    COLORS.secondary,
+  error:       COLORS.danger,
+  success:     COLORS.success,
 };
 
 // ─── Validation ───────────────────────────────────────────────────────────────
@@ -145,11 +141,11 @@ const MathKey = React.memo(({ label, onPress }) => (
       pressed && styles.mathKeyPressed,
     ]}
     accessibilityRole="button"
-    accessibilityLabel={label === '⌫' ? 'Backspace' : `Insert ${label}`}
+    accessibilityLabel={label === 'Backspace' ? 'Backspace' : `Insert ${label}`}
     hitSlop={4}>
-    <Text style={[styles.mathKeyText, label === '⌫' && styles.mathKeyBackspace]}>
-      {label}
-    </Text>
+    {label === 'Backspace'
+      ? <Delete size={18} color={C.text} />
+      : <Text style={styles.mathKeyText}>{label}</Text>}
   </Pressable>
 ));
 
@@ -163,7 +159,6 @@ export default function GraphInput({ equation, onChangeEquation, onSubmit }) {
 
   const [isFocused, setIsFocused] = useState(false);
   const [error, setError]         = useState(null);
-  const [charCount, setCharCount] = useState(equation?.length ?? 0);
 
   // ── Debounced validation ───────────────────────────────────────────────────
   const runValidation = useCallback((val) => {
@@ -171,15 +166,9 @@ export default function GraphInput({ equation, onChangeEquation, onSubmit }) {
   }, []);
   const debouncedValidate = useDebounce(runValidation, DEBOUNCE_MS);
 
-  // ── Sync external equation → internal char count ──────────────────────────
-  useEffect(() => {
-    setCharCount(equation?.length ?? 0);
-  }, [equation]);
-
   // ── Handlers ──────────────────────────────────────────────────────────────
   const handleChange = useCallback((text) => {
     onChangeEquation(text);
-    setCharCount(text.length);
     debouncedValidate(text);
   }, [onChangeEquation, debouncedValidate]);
 
@@ -200,7 +189,6 @@ export default function GraphInput({ equation, onChangeEquation, onSubmit }) {
 
   const handleExamplePress = useCallback((value) => {
     onChangeEquation(value);
-    setCharCount(value.length);
     setError(null);
     AccessibilityInfo.announceForAccessibility(`Equation set to ${value}`);
   }, [onChangeEquation]);
@@ -214,12 +202,10 @@ export default function GraphInput({ equation, onChangeEquation, onSubmit }) {
         const next = equation.slice(0, start - 1) + equation.slice(end);
         onChangeEquation(next);
         debouncedValidate(next);
-        setCharCount(next.length);
       } else if (start !== end) {
         const next = equation.slice(0, start) + equation.slice(end);
         onChangeEquation(next);
         debouncedValidate(next);
-        setCharCount(next.length);
       }
       return;
     }
@@ -227,7 +213,6 @@ export default function GraphInput({ equation, onChangeEquation, onSubmit }) {
     const next = equation.slice(0, start) + key + equation.slice(end);
     onChangeEquation(next);
     debouncedValidate(next);
-    setCharCount(next.length);
   }, [equation, onChangeEquation, debouncedValidate]);
 
   // ── Derived state ──────────────────────────────────────────────────────────
@@ -246,7 +231,7 @@ export default function GraphInput({ equation, onChangeEquation, onSubmit }) {
         {/* ── Header ───────────────────────────────────────────────────── */}
         <Text style={styles.title}
           accessibilityRole="header">
-          Enter a Math Equation
+          Enter an equation
         </Text>
         <Text style={styles.description}>
           Type any equation using x as the variable. The graph will be
@@ -254,7 +239,7 @@ export default function GraphInput({ equation, onChangeEquation, onSubmit }) {
         </Text>
 
         {/* ── Example chips ────────────────────────────────────────────── */}
-        <Text style={styles.sectionLabel}>Quick examples</Text>
+        <Text style={styles.sectionLabel}>Examples</Text>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -302,14 +287,13 @@ export default function GraphInput({ equation, onChangeEquation, onSubmit }) {
               onPress={() => {
                 onChangeEquation('');
                 setError(null);
-                setCharCount(0);
                 inputRef.current?.focus();
               }}
               style={styles.clearBtn}
               accessibilityRole="button"
               accessibilityLabel="Clear equation"
               hitSlop={8}>
-              <Text style={styles.clearText}>✕</Text>
+              <X size={16} color={C.textSub} />
             </Pressable>
           )}
         </View>
@@ -317,22 +301,27 @@ export default function GraphInput({ equation, onChangeEquation, onSubmit }) {
         {/* ── Status row: error / valid indicator + char count ─────────── */}
         <View style={styles.statusRow}>
           {error ? (
-            <Text style={styles.errorText}
-              accessibilityRole="alert"
-              accessibilityLiveRegion="polite">
-              ⚠ {error}
-            </Text>
+            <View style={styles.statusItem}>
+              <CircleAlert size={14} color={C.error} />
+              <Text style={styles.errorText}
+                accessibilityRole="alert"
+                accessibilityLiveRegion="polite">
+                {error}
+              </Text>
+            </View>
           ) : isValid ? (
-            <Text style={styles.validText}
-              accessibilityLiveRegion="polite">
-              ✓ Valid equation
-            </Text>
+            <View style={styles.statusItem}>
+              <Check size={14} color={C.success} />
+              <Text style={styles.validText}
+                accessibilityLiveRegion="polite">
+                Valid equation
+              </Text>
+            </View>
           ) : (
             <Text style={styles.hintText}>
               Use x, +, −, *, /, ^, and functions like sin( )
             </Text>
           )}
-          <Text style={styles.charCount}>{charCount} chars</Text>
         </View>
 
         {/* ── Inline math keyboard ─────────────────────────────────────── */}
@@ -378,7 +367,7 @@ export default function GraphInput({ equation, onChangeEquation, onSubmit }) {
               !hasValue && styles.generateBtnTextDisabled,
               pressed   && styles.generateBtnTextPressed,
             ]}>
-              Generate Graph
+              Generate graph
             </Text>
           )}
         </Pressable>
@@ -400,27 +389,25 @@ const styles = StyleSheet.create({
 
   // Header
   title: {
-    fontSize: 20,
-    fontWeight: '700',
+    fontSize: 18,
+    fontWeight: '600',
     color: C.text,
-    marginBottom: 6,
-    letterSpacing: 0.2,
+    marginBottom: 4,
+    letterSpacing: -0.2,
   },
   description: {
-    fontSize: 13,
+    fontSize: 14,
     color: C.textSub,
-    lineHeight: 19,
+    lineHeight: 20,
     marginBottom: 20,
   },
 
   // Section label
   sectionLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: C.textMuted,
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
-    marginBottom: 10,
+    fontSize: 14,
+    fontWeight: '500',
+    color: C.text,
+    marginBottom: 8,
   },
 
   // Example chips
@@ -431,46 +418,38 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: C.chip,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
-    borderColor: C.chipBorder,
+    borderColor: C.border,
     minHeight: 36,
     justifyContent: 'center',
   },
   chipActive: {
-    backgroundColor: C.chipActive,
-    borderColor: C.primary,
+    backgroundColor: C.selected,
+    borderColor: C.selected,
   },
   chipPressed: {
-    opacity: 0.75,
+    backgroundColor: C.surface,
   },
   chipText: {
-    fontSize: 13,
+    fontSize: 14,
     color: C.textSub,
     fontWeight: '500',
   },
   chipTextActive: {
-    color: C.primary,
-    fontWeight: '700',
+    color: C.text,
   },
 
   // Input wrapper
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: C.surface,
-    borderWidth: 1.5,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    minHeight: 52,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
-    elevation: 4,
+    backgroundColor: 'rgba(39, 39, 42, 0.3)',   // shadcn dark input fill
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    minHeight: 48,
   },
   input: {
     flex: 1,
@@ -478,60 +457,53 @@ const styles = StyleSheet.create({
     color: C.text,
     fontFamily: 'Menlo',    // monospace on iOS; falls back gracefully
     paddingVertical: 12,
-    letterSpacing: 0.5,
   },
   inputError: {
     color: C.error,
   },
   clearBtn: {
-    padding: 6,
     marginLeft: 4,
-    minWidth: 28,
-    minHeight: 28,
+    minWidth: 32,
+    minHeight: 32,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  clearText: {
-    fontSize: 13,
-    color: C.textMuted,
   },
 
   // Status row
   statusRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 7,
+    marginTop: 8,
     marginBottom: 4,
     minHeight: 20,
   },
+  statusItem: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   errorText: {
-    fontSize: 12,
+    fontSize: 13,
     color: C.error,
     flex: 1,
   },
   validText: {
-    fontSize: 12,
-    color: C.success,
+    fontSize: 13,
+    color: C.textSub,
     flex: 1,
   },
   hintText: {
-    fontSize: 12,
-    color: C.textMuted,
+    fontSize: 13,
+    color: C.textSub,
     flex: 1,
-  },
-  charCount: {
-    fontSize: 11,
-    color: C.textMuted,
-    marginLeft: 8,
   },
 
   // Math keyboard
   mathKeyboard: {
     marginTop: 10,
     marginBottom: 4,
-    backgroundColor: C.surface,
-    borderRadius: 10,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: C.border,
     paddingVertical: 6,
@@ -539,66 +511,48 @@ const styles = StyleSheet.create({
   mathKeysRow: {
     flexDirection: 'row',
     gap: 6,
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     alignItems: 'center',
   },
   mathKey: {
     minWidth: 44,
     minHeight: 44,
-    backgroundColor: C.keyBg,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: C.border,
+    backgroundColor: C.surface,
+    borderRadius: RADIUS.sm,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 10,
   },
   mathKeyPressed: {
-    backgroundColor: C.keyPress,
-    borderColor: C.primary,
+    backgroundColor: C.selected,
   },
   mathKeyText: {
-    fontSize: 14,
+    fontSize: 15,
     color: C.text,
-    fontWeight: '600',
-  },
-  mathKeyBackspace: {
-    color: C.error,
+    fontWeight: '500',
   },
 
   // Generate button
   generateBtn: {
     marginTop: 20,
     backgroundColor: C.primary,
-    borderRadius: 12,
-    paddingVertical: 15,
+    borderRadius: RADIUS.md,
+    paddingVertical: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 52,
-    shadowColor: C.primary,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 6,
+    minHeight: 48,
   },
   generateBtnDisabled: {
-    backgroundColor: C.surfaceHigh,
-    shadowOpacity: 0,
-    elevation: 0,
+    opacity: 0.4,
   },
   generateBtnPressed: {
-    backgroundColor: C.primaryDark,
+    opacity: 0.85,
   },
   generateBtnText: {
     fontSize: 16,
-    fontWeight: '700',
-    color: '#fff',
-    letterSpacing: 0.4,
+    fontWeight: '500',
+    color: C.onPrimary,
   },
-  generateBtnTextDisabled: {
-    color: C.textMuted,
-  },
-  generateBtnTextPressed: {
-    opacity: 0.9,
-  },
+  generateBtnTextDisabled: {},
+  generateBtnTextPressed: {},
 });

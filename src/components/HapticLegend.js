@@ -23,12 +23,29 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ArrowDownToLine,
+  ArrowUpToLine,
+  ChevronDown,
+  ChevronUp,
+  Crosshair,
+  Minus,
+  MoveRight,
+  Play,
+  SignalHigh,
+  SignalLow,
+  SlidersHorizontal,
+  Square,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react-native';
 import { ENCODING } from '../constants/encodingConfig';
 import { DEFAULT_PRESET } from '../constants/hapticPresets';
 import { hapticForSlope, pitchForHeight } from '../feedback/encoding';
 import { fireHaptic, fireTone } from '../feedback/player';
 import useLandmarkCues from '../hooks/useLandmarkCues';
 import { SOUND_CUES, cueSummary, playLandmarkCue } from '../utils/landmarkCues';
+import { COLORS, RADIUS } from './ui';
 
 const PREVIEW_DURATION = 5000;
 
@@ -58,9 +75,9 @@ const hapticPreview = (slopeClass, direction, preset) => () => loop(() => {
 }, PERIOD);
 
 const LANDMARK_ROWS = [
-  { landmark: 'peak',         icon: '🔔', label: 'Peak',   detail: 'Local maximum', intervalMs: 1200 },
-  { landmark: 'valley',       icon: '⚠️', label: 'Valley', detail: 'Local minimum', intervalMs: 1200 },
-  { landmark: 'zeroCrossing', icon: '✦',  label: 'Zero',   detail: 'Crosses y = 0', intervalMs: 900 },
+  { landmark: 'peak',         icon: ArrowUpToLine,   label: 'Peak',   detail: 'Local maximum', intervalMs: 1200 },
+  { landmark: 'valley',       icon: ArrowDownToLine, label: 'Valley', detail: 'Local minimum', intervalMs: 1200 },
+  { landmark: 'zeroCrossing', icon: Crosshair,       label: 'Zero',   detail: 'Crosses y = 0', intervalMs: 900 },
 ];
 
 // Landmark rows follow the participant's cue choices (Landmark cues card on
@@ -107,9 +124,9 @@ export function cueKeySections({ condition, preset = DEFAULT_PRESET, cues } = {}
       id: 'height',
       heading: 'Sound pitch: height of the curve',
       rows: [
-        { id: 'height-low', icon: '⬇', label: 'Low', detail: 'Bottom of the graph', channels: ['sound'], preview: tonePreview(0) },
-        { id: 'height-middle', icon: '➡', label: 'Middle', detail: 'Middle height', channels: ['sound'], preview: tonePreview(0.5) },
-        { id: 'height-high', icon: '⬆', label: 'High', detail: 'Top of the graph', channels: ['sound'], preview: tonePreview(1) },
+        { id: 'height-low', icon: ChevronDown, label: 'Low', detail: 'Bottom of the graph', channels: ['sound'], preview: tonePreview(0) },
+        { id: 'height-middle', icon: Minus, label: 'Middle', detail: 'Middle height', channels: ['sound'], preview: tonePreview(0.5) },
+        { id: 'height-high', icon: ChevronUp, label: 'High', detail: 'Top of the graph', channels: ['sound'], preview: tonePreview(1) },
       ],
     },
   ];
@@ -119,17 +136,17 @@ export function cueKeySections({ condition, preset = DEFAULT_PRESET, cues } = {}
         id: 'direction',
         heading: 'Vibration rhythm: direction',
         rows: [
-          { id: 'direction-rising', icon: '↗', label: 'Rising', detail: 'Single pulses', channels: ['vibration'], preview: hapticPreview('steep', 'rising', preset) },
-          { id: 'direction-falling', icon: '↘', label: 'Falling', detail: 'Double pulses', channels: ['vibration'], preview: hapticPreview('steep', 'falling', preset) },
-          { id: 'direction-flat', icon: '〰', label: 'Flat', detail: 'Light ticks', channels: ['vibration'], preview: hapticPreview('flat', 'none', preset) },
+          { id: 'direction-rising', icon: TrendingUp, label: 'Rising', detail: 'Single pulses', channels: ['vibration'], preview: hapticPreview('steep', 'rising', preset) },
+          { id: 'direction-falling', icon: TrendingDown, label: 'Falling', detail: 'Double pulses', channels: ['vibration'], preview: hapticPreview('steep', 'falling', preset) },
+          { id: 'direction-flat', icon: MoveRight, label: 'Flat', detail: 'Light ticks', channels: ['vibration'], preview: hapticPreview('flat', 'none', preset) },
         ],
       },
       {
         id: 'steepness',
         heading: 'Vibration strength: steepness',
         rows: [
-          { id: 'steepness-gentle', icon: '◔', label: 'Gentle slope', detail: 'Lighter pulses', channels: ['vibration'], preview: hapticPreview('moderate', 'rising', preset) },
-          { id: 'steepness-steep', icon: '●', label: 'Steep slope', detail: 'Stronger pulses', channels: ['vibration'], preview: hapticPreview('steep', 'rising', preset) },
+          { id: 'steepness-gentle', icon: SignalLow, label: 'Gentle slope', detail: 'Lighter pulses', channels: ['vibration'], preview: hapticPreview('moderate', 'rising', preset) },
+          { id: 'steepness-steep', icon: SignalHigh, label: 'Steep slope', detail: 'Stronger pulses', channels: ['vibration'], preview: hapticPreview('steep', 'rising', preset) },
         ],
       },
     );
@@ -140,7 +157,7 @@ export function cueKeySections({ condition, preset = DEFAULT_PRESET, cues } = {}
 
 // ─── Row ──────────────────────────────────────────────────────────────────────
 
-function LegendRow({ icon, label, detail, playing, progress, disabled, onPress }) {
+function LegendRow({ icon: Icon, label, detail, playing, progress, disabled, onPress }) {
   return (
     <Pressable
       onPress={onPress}
@@ -151,7 +168,9 @@ function LegendRow({ icon, label, detail, playing, progress, disabled, onPress }
       accessibilityLabel={disabled ? `${label}: nothing to preview` : playing ? `Stop ${label} preview` : `Preview ${label} feedback for 5 seconds`}
       accessibilityHint={detail}>
 
-      <Text style={styles.rowIcon}>{icon}</Text>
+      <View style={styles.rowIcon}>
+        <Icon size={16} color={playing ? C.text : C.textSub} />
+      </View>
 
       <View style={styles.rowText}>
         <Text style={styles.rowLabel}>{label}</Text>
@@ -164,9 +183,11 @@ function LegendRow({ icon, label, detail, playing, progress, disabled, onPress }
         )}
       </View>
 
-      <Text style={[styles.playBtn, playing && styles.playBtnActive]}>
-        {disabled ? '–' : playing ? '■' : '▶'}
-      </Text>
+      <View style={styles.playBtn}>
+        {disabled ? <Minus size={14} color={C.textMuted} />
+          : playing ? <Square size={12} color={C.text} fill={C.text} />
+          : <Play size={14} color={C.textSub} />}
+      </View>
     </Pressable>
   );
 }
@@ -248,12 +269,12 @@ export default function HapticLegend({ condition, preset = DEFAULT_PRESET, onPre
         accessibilityRole="button"
         accessibilityLabel="Feedback key"
         accessibilityState={{ expanded: open }}>
-        <Text style={styles.toggleIcon}>🎛</Text>
-        <Text style={styles.toggleLabel}>Feedback Key</Text>
-        <Text style={styles.toggleHint}>{soundOnly ? 'tap row to hear (5 s)' : 'tap row to preview (5 s)'}</Text>
-        <Animated.Text style={[styles.chevron, { transform: [{ rotate: chevronRotate }] }]}>
-          ▾
-        </Animated.Text>
+        <SlidersHorizontal size={16} color={C.textSub} />
+        <Text style={styles.toggleLabel}>Feedback key</Text>
+        <Text style={styles.toggleHint}>{soundOnly ? 'Tap a row to hear it' : 'Tap a row to preview'}</Text>
+        <Animated.View style={{ transform: [{ rotate: chevronRotate }] }}>
+          <ChevronDown size={16} color={C.textSub} />
+        </Animated.View>
       </Pressable>
 
       {open && (
@@ -284,77 +305,83 @@ export default function HapticLegend({ condition, preset = DEFAULT_PRESET, onPre
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
 const C = {
-  surface:    '#1a1d2e',
-  border:     '#2e3248',
-  primary:    '#4f9eff',
-  text:       '#e8eaf6',
-  textSub:    '#9fa8c0',
-  textMuted:  '#5a6080',
-  active:     '#1e3a5f',
+  border:    COLORS.border,
+  raised:    COLORS.raised,
+  primary:   COLORS.accent,
+  text:      COLORS.text,
+  textSub:   COLORS.muted,
+  textMuted: COLORS.placeholder,
+  track:     COLORS.secondary,
 };
 
 const styles = StyleSheet.create({
   root: {
-    marginTop: 14,
-    borderRadius: 12,
+    marginTop: 12,
+    borderRadius: RADIUS.lg,
     borderWidth: 1,
     borderColor: C.border,
-    backgroundColor: C.surface,
     overflow: 'hidden',
   },
   toggle: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 48,
     paddingVertical: 12,
     paddingHorizontal: 14,
-    gap: 8,
+    gap: 10,
   },
-  togglePressed: { backgroundColor: '#222638' },
-  toggleIcon:   { fontSize: 16 },
-  toggleLabel:  { flex: 1, fontSize: 14, fontWeight: '600', color: C.textSub },
-  toggleHint:   { fontSize: 11, color: C.textMuted, fontStyle: 'italic' },
-  chevron:      { fontSize: 14, color: C.textMuted },
+  togglePressed: { backgroundColor: C.raised },
+  toggleLabel:  { flex: 1, fontSize: 15, fontWeight: '500', color: C.text },
+  toggleHint:   { fontSize: 12, color: C.textSub },
 
   body: {
     borderTopWidth: 1,
     borderTopColor: C.border,
-    paddingHorizontal: 10,
-    paddingTop: 10,
-    paddingBottom: 14,
-    gap: 14,
+    paddingHorizontal: 8,
+    paddingTop: 12,
+    paddingBottom: 12,
+    gap: 16,
   },
 
   section: { gap: 2 },
   sectionHeading: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: C.primary,
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
-    marginBottom: 6,
+    fontSize: 13,
+    fontWeight: '500',
+    color: C.textSub,
+    marginBottom: 4,
+    paddingHorizontal: 8,
   },
 
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
+    minHeight: 48,
     paddingVertical: 8,
-    paddingHorizontal: 10,
-    borderRadius: 8,
+    paddingHorizontal: 8,
+    borderRadius: RADIUS.md,
   },
-  rowActive:   { backgroundColor: C.active },
+  rowActive:   { backgroundColor: C.raised },
   rowDisabled: { opacity: 0.5 },
-  rowIcon:     { fontSize: 18, width: 26, textAlign: 'center' },
+  rowIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: C.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   rowText:     { flex: 1 },
-  rowLabel:    { fontSize: 13, fontWeight: '600', color: C.text },
-  rowDetail:   { fontSize: 11, color: C.textSub, marginBottom: 3 },
+  rowLabel:    { fontSize: 14, fontWeight: '500', color: C.text },
+  rowDetail:   { fontSize: 13, color: C.textSub, marginTop: 1 },
 
   progressTrack: {
     height: 2,
-    backgroundColor: '#2e3248',
+    backgroundColor: C.track,
     borderRadius: 1,
     overflow: 'hidden',
-    marginTop: 4,
+    marginTop: 6,
   },
   progressFill: {
     height: 2,
@@ -362,6 +389,5 @@ const styles = StyleSheet.create({
     borderRadius: 1,
   },
 
-  playBtn:       { fontSize: 13, color: C.textMuted, width: 16, textAlign: 'center' },
-  playBtnActive: { color: C.primary },
+  playBtn: { width: 20, alignItems: 'center', justifyContent: 'center' },
 });
